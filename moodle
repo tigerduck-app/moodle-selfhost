@@ -27,6 +27,7 @@ SECRETS="$ROOT/secrets"
 STATE="$ROOT/.state"
 ADMIN_USER="admin"
 ADMIN_PASS_FILE="$SECRETS/admin-password"
+SEED_PASS_FILE="$SECRETS/seed-password"
 PROJECT="${TDMOODLE_PROJECT:-tigerduck-moodle}"
 CERTBOT_PLUGINS="cloudflare digitalocean dnsimple dnsmadeeasy gehirn google linode luadns nsone ovh rfc2136 route53 sakuracloud"
 
@@ -466,8 +467,11 @@ is_installed() {
   [ "$out" = 1 ]
 }
 
-ensure_admin_password() {
-  if [ ! -s "$ADMIN_PASS_FILE" ]; then
+# Writes a random 24-character password to $1 (in secrets/, mode 600) unless it has one.
+#   ensure_password <file> <what>
+ensure_password() {
+  local file="$1" what="$2"
+  if [ ! -s "$file" ]; then
     mkdir -p "$SECRETS"
     chmod 700 "$SECRETS"
     local pass="" _
@@ -476,9 +480,13 @@ ensure_admin_password() {
       [ "${#pass}" -eq 24 ] && break
     done
     [ "${#pass}" -eq 24 ] || die "Couldn't make a random password."
-    (umask 077; printf '%s\n' "$pass" > "$ADMIN_PASS_FILE")
-    note "Made a random admin password in $(rel "$ADMIN_PASS_FILE")"
+    (umask 077; printf '%s\n' "$pass" > "$file")
+    note "Made a random $what password in $(rel "$file")"
   fi
+}
+
+ensure_admin_password() {
+  ensure_password "$ADMIN_PASS_FILE" admin
 }
 
 install_site() {
@@ -677,10 +685,43 @@ cmd_cron() {
   php_cli admin/cli/cron.php "$@"
 }
 
-cmd_token() {
-  [ $# -eq 1 ] || die "Usage: ./moodle token <username>"
+# Fills the site with test data (php/seed.php): users, terms, courses and activities in the
+# states the apps branch on. Re-running replaces what an earlier seed made.
+cmd_seed() {
   check_docker
-  php_cli /opt/tdmoodle/token.php --username="$1"
+  is_running webserver || die "The server isn't running. Start it with ./moodle up first."
+  local arg args=() what="Seeding test data (users, courses, activities)"
+  for arg in "$@"; do
+    case "$arg" in
+      --help|-h) args+=("$arg") ;;
+      --list) args+=("$arg"); what="Listing the seed" ;;
+      --remove) args+=("$arg"); what="Removing the seed" ;;
+      --check-only) args+=("$arg"); what="Checking the seed as the main student" ;;
+      --volume|--check) args+=("$arg") ;;
+      --me=*|--term=*) args+=("$arg") ;;
+      *) die "Usage: ./moodle seed [--me=<student ID>] [--term=<code>] [--volume] [--check] [--check-only] [--list] [--remove]" ;;
+    esac
+  done
+  ensure_password "$SEED_PASS_FILE" "seed users'"
+  say "$what"
+  # The seed users' password goes in on stdin, so it doesn't show up in the process list.
+  compose_raw exec -T -u www-data -w /var/www/html webserver \
+    php /opt/tdmoodle/seed.php "${args[@]+"${args[@]}"}" < "$SEED_PASS_FILE"
+}
+
+cmd_token() {
+  local user="" private=""
+  while [ $# -gt 0 ]; do
+    case "$1" in
+      --private) private="--private" ;;
+      -*) die "Usage: ./moodle token <username> [--private]" ;;
+      *) [ -z "$user" ] || die "Usage: ./moodle token <username> [--private]"; user="$1" ;;
+    esac
+    shift
+  done
+  [ -n "$user" ] || die "Usage: ./moodle token <username> [--private]"
+  check_docker
+  php_cli /opt/tdmoodle/token.php --username="$user" ${private:+"$private"}
 }
 
 # Restarts what's needed after a certificate or mode change, if the stack is running.
@@ -929,7 +970,15 @@ Commands
   shell              A bash shell in the webserver container (as root, in the Moodle folder).
   cron [options]     Run Moodle's due scheduled and ad hoc tasks once (admin/cli/cron.php
                      --keep-alive=0; options you pass replace that).
-  token <username>   Print a moodle_mobile_app web service token for a user.
+  seed [options]     Fill the site with test data: users, terms, courses and activities in
+                     the states the apps branch on (docs/seed.md). Re-running replaces it.
+                     --me=<student ID> makes the main student with that ID; --term=<code>
+                     sets the current term (e.g. 1152); --volume adds the heavy data;
+                     --check then checks it through the apps' web service calls
+                     (--check-only checks the existing seed); --list prints the seeded
+                     users and courses; --remove deletes them.
+  token <username>   Print a moodle_mobile_app web service token for a user. --private
+                     prints the token and its private token (for auto-login).
   cert               Show the HTTPS mode and certificate.
   cert local         Use the local CA (default). --force reissues the certificate.
   cert certbot       Get a Let's Encrypt certificate for TDMOODLE_HOST through DNS-01
@@ -960,6 +1009,7 @@ main() {
     logs) cmd_logs "$@" ;;
     shell) cmd_shell "$@" ;;
     cron) cmd_cron "$@" ;;
+    seed) cmd_seed "$@" ;;
     token) cmd_token "$@" ;;
     cert) cmd_cert "$@" ;;
     trust) cmd_trust "$@" ;;
