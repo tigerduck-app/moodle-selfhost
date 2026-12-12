@@ -75,10 +75,24 @@ apply. App testing starts at the `launch.php` step: open
 log in with the form, and Moodle redirects to `moodlemobile://token=…` as on NTUST.
 
 Test with **non-admin users**: Moodle leaves the private token out of the `launch.php`
-redirect for site admins and refuses them auto-login keys. Create users as `admin` in
-Site administration > Users > Add a new user (test data seeding comes later, see
-[docs/roadmap.md](docs/roadmap.md)). `./moodle token <username>` prints a web service token
-for a user, for backend or `curl` testing.
+redirect for site admins and refuses them auto-login keys. `./moodle seed` makes them (see
+[Test data](#test-data)); you can also add users as `admin` in Site administration > Users >
+Add a new user. `./moodle token <username>` prints a web service token for a user, for
+backend or `curl` testing; `--private` adds the private token.
+
+## Test data
+
+```bash
+./moodle seed          # users, terms, courses and activities; re-running replaces them
+./moodle seed --check  # then check them through the apps' web service calls
+```
+
+The seed makes non-admin students, a TA and a teacher with NTUST-style names and ID numbers,
+this term's courses plus shells, other terms and enrolment edge cases, and assignments,
+forums, materials and grades in the states the apps branch on. Sign in as `b11307001`
+(`B11307001 @ 王小明`) with the password in `secrets/seed-password`. Dates are relative to
+the moment you seed. [docs/seed.md](docs/seed.md) lists every case, the options (`--me`,
+`--term`, `--volume`, `--remove`) and what Moodle 4.5 actually returns for each.
 
 ## HTTPS
 
@@ -128,7 +142,9 @@ debug builds. See [docs/devices.md](docs/devices.md).
 | `./moodle logs [service]` | Follow the logs of `proxy`, `webserver`, `db` or `mailpit`. |
 | `./moodle shell` | Bash in the webserver container, in the Moodle folder. |
 | `./moodle cron` | Run Moodle's scheduled tasks once (notifications need this). |
-| `./moodle token <username>` | Print a `moodle_mobile_app` web service token for a user. |
+| `./moodle seed [--check] [--volume] [--me=ID] [--term=CODE]` | Fill the site with test data (replaces an earlier seed); `--check` then checks it through the apps' web service calls. See [docs/seed.md](docs/seed.md). |
+| `./moodle seed --check-only \| --list \| --remove` | Check, list or remove the existing seed. |
+| `./moodle token <username> [--private]` | Print a `moodle_mobile_app` web service token for a user; `--private` adds the private token (for auto-login). |
 | `./moodle cert` | Show the HTTPS mode and certificate. |
 | `./moodle cert local [--force]` | Switch to the local CA; `--force` reissues the certificate. |
 | `./moodle cert certbot [--staging] [--dry-run] [--force] [--print]` | Get a Let's Encrypt certificate and switch to it. |
@@ -150,10 +166,11 @@ compose/Caddyfile       the HTTPS proxy
 lib/config-block.php    what ./moodle adds to moodle-docker's config template
 lib/local-cert.sh       makes the local CA and certificate (runs in an OpenSSL container)
 php/                    PHP CLI helpers run inside the webserver container
+php/seed.php, php/seed/ the test data seed and its check, by area
 moodle-docker/          moodlehq/moodle-docker, a git submodule (never edited)
-docs/                   HTTPS, devices, NTUST version, roadmap
+docs/                   HTTPS, devices, NTUST version, test data, roadmap
 moodle-src/             Moodle source (gitignored, fetched by ./moodle up)
-certs/ secrets/ .state/ certificates, admin password, state (gitignored)
+certs/ secrets/ .state/ certificates, admin and seed passwords, state (gitignored)
 ```
 
 `./moodle` calls moodle-docker's own `bin/moodle-docker-compose` and adds
@@ -194,7 +211,8 @@ The source folder is `moodle-src/`, not `moodle/`, because the CLI is the file `
 - **Bound to 127.0.0.1 by default.** Only this machine can connect. If you set
   `TDMOODLE_BIND=0.0.0.0` for a phone on Wi-Fi, set it back to `127.0.0.1` and run
   `./moodle up` when you're done.
-- **The admin password** is random, in `secrets/admin-password` (gitignored, mode 600).
+- **The admin password** is random, in `secrets/admin-password` (gitignored, mode 600). So is
+  the seed users' shared password, in `secrets/seed-password`.
 - **The local CA key** (`certs/local/ca/rootCA-key.pem`) can sign certificates every
   device that trusts the CA will accept. Keep it on your machine, never commit or share
   it, and remove the CA from devices you stop testing with.

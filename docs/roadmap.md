@@ -3,45 +3,20 @@
 Version 1 (this) runs NTUST's Moodle build over HTTPS with the app settings NTUST uses.
 Next, roughly in order.
 
-## 1. Test data seeding
+## 1. Test data seeding (done)
 
-A re-runnable `./moodle seed` that fills an empty site:
+`./moodle seed` fills the site with users, terms, courses and activities in the states the
+apps branch on, and `./moodle seed --check` checks them through the apps' web service calls.
+See [seed.md](seed.md), which also records what Moodle 4.5 really returns for each case.
 
-- Non-admin students and a teacher, with full names in the NTUST formats the apps parse
-  (for example "學號 @ 姓名"; check the apps' name parsers for the exact forms).
-- Courses with the activities the apps use: assignments (due dates, submissions, grades),
-  forums with discussions, quizzes with attempts, files, folders, URLs, grades, calendar
-  events and notifications (`./moodle cron` delivers notifications).
-- Probably a PHP CLI script in `php/`, using Moodle's data generators
-  (`testing_data_generator`) or `admin/tool/uploaduser/cli/uploaduser.php` for users.
-
-Web service functions the apps call (from a grep of the Android app, iOS app and backend;
-may be incomplete):
-
-`core_calendar_get_action_events_by_timesort`, `core_comment_get_comments`,
-`core_course_get_contents`, `core_course_get_courses_by_field`,
-`core_enrol_get_enrolled_users`, `core_enrol_get_users_courses`,
-`core_group_get_course_user_groups`, `core_message_get_unread_notification_count`,
-`core_message_get_user_notification_preferences`,
-`core_message_mark_all_notifications_as_read`, `core_message_mark_notification_read`,
-`core_user_update_picture`, `core_user_update_user_preferences`,
-`core_webservice_get_site_info`, `gradereport_overview_get_course_grades`,
-`gradereport_user_get_grade_items`, `message_popup_get_popup_notifications`,
-`message_popup_get_unread_popup_notification_count`, `mod_assign_copy_previous_attempt`,
-`mod_assign_get_assignments`, `mod_assign_get_submission_status`,
-`mod_assign_remove_submission`, `mod_assign_save_submission`, `mod_assign_start_submission`,
-`mod_assign_submit_for_grading`, `mod_folder_view_folder`, `mod_forum_add_discussion_post`,
-`mod_forum_delete_post`, `mod_forum_get_discussion_post`, `mod_forum_get_discussion_posts`,
-`mod_forum_get_forum_access_information`, `mod_forum_get_forum_discussions`,
-`mod_forum_get_forums_by_courses`, `mod_forum_prepare_draft_area_for_post`,
-`mod_forum_update_discussion_post`, `mod_forum_view_forum_discussion`,
-`mod_quiz_get_quizzes_by_courses`, `mod_quiz_get_user_attempts`,
-`mod_quiz_get_user_best_grade`, `mod_quiz_get_user_quiz_attempts`,
-`mod_resource_view_resource`, `mod_url_view_url`, `tool_mobile_get_autologin_key`.
-
-Then compare with NTUST: the `functions` list in `core_webservice_get_site_info` shows
-what `moodle_mobile_app` allows. Diff NTUST's list against the local one (437 functions
-here). Don't commit NTUST's response: it contains your user info.
+Left for later:
+- Compare the `functions` list of `core_webservice_get_site_info` with NTUST's (the check
+  only confirms the 21 functions the apps call are there). Don't commit NTUST's response: it
+  contains your user info.
+- A second service without one function (e.g. no `mod_forum_get_discussion_posts`) to test
+  the apps' feature gating.
+- Quiz attempts, calendar events and an `airnotifier`-only notification row: no shipped app
+  code reads them today.
 
 ## 2. Debug base-URL override in the apps
 
