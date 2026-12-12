@@ -9,7 +9,7 @@
 // With --without=<function>[,<function>...] the token is for the service tdmoodle_without
 // instead: moodle_mobile_app less those functions, so its site info leaves them out and an
 // app's feature gating can be tested (docs/app-api.md). The service is shared: each such
-// call sets its function list, which then holds for all its tokens.
+// call sets its function list, which then holds for all its tokens. Its tokens last 30 days.
 //
 // Run inside the webserver container (or use ./moodle token <username>):
 //   php /opt/tdmoodle/token.php --username=student1 [--private] [--without=<functions>]
@@ -18,6 +18,14 @@ define('CLI_SCRIPT', true);
 
 require('/var/www/html/config.php');
 require_once($CFG->libdir . '/clilib.php');
+
+/** The test service --without makes and owns; it touches no service but this one. */
+const TDMOODLE_WITHOUT = [
+    'shortname' => 'tdmoodle_without',
+    'name' => 'TigerDuck test: moodle_mobile_app without some functions',
+];
+/** How long a --without token lasts. */
+const TDMOODLE_WITHOUT_DAYS = 30;
 
 [$options, $unrecognized] = cli_get_params(
     ['username' => '', 'private' => false, 'without' => '', 'help' => false],
@@ -71,50 +79,110 @@ if ($options['private']) {
 /**
  * A token of $user for the service tdmoodle_without: moodle_mobile_app's functions less
  * $without. Made as an admin makes one (a student can't for another service), with a
- * private token added so the Android debug build takes it like a launch.php pair.
+ * private token added so the Android debug build takes it like a launch.php pair. It
+ * refuses the users the normal path refuses (suspended, deleted, not confirmed, nologin)
+ * and site admins, and reuses the user's valid token for the service.
  *
- * @return array [token object, private token]
+ * @return array [token record, private token]
  */
 function tdmoodle_without_token(stdClass $user, stdClass $mobile, array $without): array {
     global $DB;
 
-    $mobilefunctions = array_unique(array_merge(
-        $DB->get_fieldset_select('external_services_functions', 'functionname', 'externalserviceid = ?', [$mobile->id]),
-        $DB->get_fieldset_select('external_functions', 'name', $DB->sql_like('services', '?'),
-            ['%' . MOODLE_OFFICIAL_MOBILE_SERVICE . '%'])
-    ));
+    try {
+        core_user::require_active_user($user, true, true);
+    } catch (moodle_exception $e) {
+        cli_error("'{$user->username}' can't have a token: " . $e->getMessage());
+    }
+    if (is_siteadmin($user)) {
+        cli_error("'{$user->username}' is a site admin; --without is for test users. Use a seed user.");
+    }
+
+    // The service's own function list is the only authority (what site info lists).
+    $mobilefunctions = $DB->get_fieldset_select('external_services_functions', 'functionname',
+        'externalserviceid = ?', [$mobile->id]);
     foreach ($without as $name) {
         if (!in_array($name, $mobilefunctions, true)) {
             cli_error("'$name' isn't a moodle_mobile_app function.");
         }
     }
 
-    $shortname = 'tdmoodle_without';
-    $service = $DB->get_record('external_services', ['shortname' => $shortname]);
-    if (!$service) {
-        $service = (object) [
-            'name' => 'TigerDuck test: moodle_mobile_app without some functions',
-            'shortname' => $shortname,
-            'enabled' => 1,
-            'restrictedusers' => 0,
-            'downloadfiles' => 1,
-            'uploadfiles' => 1,
-            'timecreated' => time(),
-        ];
-        $service->id = $DB->insert_record('external_services', $service);
+    // One writer at a time: the list is shared by every token of the service.
+    $lock = \core\lock\lock_config::get_lock_factory('tdmoodle')->get_lock('without_service', 30);
+    if (!$lock) {
+        cli_error('Another token --without is running; try again.');
     }
-    $DB->delete_records('external_services_functions', ['externalserviceid' => $service->id]);
-    foreach (array_diff($mobilefunctions, $without) as $name) {
-        $DB->insert_record('external_services_functions', ['externalserviceid' => $service->id, 'functionname' => $name]);
+    try {
+        $service = tdmoodle_without_service($mobile); // Refuses a service it doesn't own before any write.
+        $transaction = $DB->start_delegated_transaction();
+        $DB->delete_records('external_services_functions', ['externalserviceid' => $service->id]);
+        foreach (array_diff($mobilefunctions, $without) as $name) {
+            $DB->insert_record('external_services_functions', ['externalserviceid' => $service->id,
+                'functionname' => $name]);
+        }
+        $transaction->allow_commit();
+    } finally {
+        $lock->release();
     }
 
-    $tokentext = \core_external\util::generate_token(EXTERNAL_TOKEN_PERMANENT, $service, $user->id,
-        context_system::instance(), 0, '', 'tdmoodle_without');
-    $token = $DB->get_record('external_tokens', ['token' => $tokentext], '*', MUST_EXIST);
+    // Reuse a valid token of this user for the service; drop expired ones.
+    $now = time();
+    $token = null;
+    $tokens = $DB->get_records('external_tokens', ['userid' => $user->id, 'externalserviceid' => $service->id,
+        'tokentype' => EXTERNAL_TOKEN_PERMANENT], 'timecreated DESC');
+    foreach ($tokens as $candidate) {
+        if (!empty($candidate->validuntil) && $candidate->validuntil < $now) {
+            $DB->delete_records('external_tokens', ['id' => $candidate->id]);
+        } else if (!$token) {
+            $token = $candidate;
+        }
+    }
+    if (!$token) {
+        $tokentext = \core_external\util::generate_token(EXTERNAL_TOKEN_PERMANENT, $service, $user->id,
+            context_system::instance(), $now + TDMOODLE_WITHOUT_DAYS * DAYSECS, '', TDMOODLE_WITHOUT['shortname']);
+        $token = $DB->get_record('external_tokens', ['token' => $tokentext], '*', MUST_EXIST);
+    }
     if (empty($token->privatetoken)) {
         $token->privatetoken = random_string(64);
         $DB->set_field('external_tokens', 'privatetoken', $token->privatetoken, ['id' => $token->id]);
     }
-    fwrite(STDERR, 'Service ' . $shortname . ' now leaves out: ' . implode(', ', $without) . "\n");
+    $until = empty($token->validuntil) ? 'no end date' : 'valid until ' . date('Y-m-d H:i', $token->validuntil)
+        . ' (tokens of this service last ' . TDMOODLE_WITHOUT_DAYS . ' days)';
+    fwrite(STDERR, 'Service ' . TDMOODLE_WITHOUT['shortname'] . ' now leaves out: ' . implode(', ', $without)
+        . "; the token is $until\n");
     return [$token, $token->privatetoken];
+}
+
+/**
+ * The tdmoodle_without service, made on first use. Refuses a service of that short name it
+ * didn't make (another name, or a plugin's). Its file settings follow moodle_mobile_app's.
+ */
+function tdmoodle_without_service(stdClass $mobile): stdClass {
+    global $DB;
+    $service = $DB->get_record('external_services', ['shortname' => TDMOODLE_WITHOUT['shortname']]);
+    if (!$service) {
+        $service = (object) [
+            'name' => TDMOODLE_WITHOUT['name'],
+            'shortname' => TDMOODLE_WITHOUT['shortname'],
+            'enabled' => 1,
+            'restrictedusers' => 0,
+            'downloadfiles' => $mobile->downloadfiles,
+            'uploadfiles' => $mobile->uploadfiles,
+            'timecreated' => time(),
+        ];
+        $service->id = $DB->insert_record('external_services', $service);
+        return $service;
+    }
+    if ($service->name !== TDMOODLE_WITHOUT['name'] || !empty($service->component)) {
+        cli_error("A service named " . TDMOODLE_WITHOUT['shortname'] . " exists that this script didn't make; "
+            . 'leaving it alone.');
+    }
+    if ($service->downloadfiles != $mobile->downloadfiles || $service->uploadfiles != $mobile->uploadfiles
+            || !$service->enabled) {
+        $service->downloadfiles = $mobile->downloadfiles;
+        $service->uploadfiles = $mobile->uploadfiles;
+        $service->enabled = 1;
+        $service->timemodified = time();
+        $DB->update_record('external_services', $service);
+    }
+    return $service;
 }

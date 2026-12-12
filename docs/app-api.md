@@ -1,8 +1,8 @@
 # The Moodle API the apps use
 
 What TigerDuck's Android app, iOS app and backend call on Moodle, and whether this server
-offers it. Keep this file and the lists in `php/app-api.php` in step: `./moodle api-check`
-checks the site against them.
+offers it. Keep this file in step with the function list in `php/app-functions.php` (read by
+both `./moodle api-check` and `./moodle seed --check`) and the page list in `php/app-api.php`.
 
 Checked on 2026-12-13 against Android `dev` (029be1e6d and later), iOS `dev` (the
 `ios-dev-ref` copy) and the backend's `main`. Moodle here: 4.5.15+ (2024100715.02), the
@@ -13,11 +13,16 @@ same build as NTUST.
 ./moodle api-check b11307002  # as another seed user
 ```
 
-It checks, for every function, that it exists and is in the `moodle_mobile_app` service.
-For every page, it checks that the script is there. Then it asks
-`core_webservice_get_site_info` over HTTPS with a seed student's token, as the apps do,
-and checks that its `functions` list names every function. The Android app hides a feature
-whose function is missing from that list (`data/moodle/MoodleCourseStore.kt`).
+It checks, for every function, that it exists and is in the `moodle_mobile_app` service:
+the service's own function list (`external_services_functions`) is the authority, as it's
+what site info lists and what the server lets a token call. For every page, it checks that
+the script is there. Then it asks `core_webservice_get_site_info` over HTTPS with a seed
+student's token, as the apps do (the token in the POST body, handed to curl on standard
+input so it never shows in the process list; `--cacert` with the local CA in `local` mode),
+requires HTTP 200, and parses the JSON in PHP to compare its `functions` names with the list.
+It never prints the answer, which holds the user's private access key: a refusal shows its
+`errorcode` only. The Android app hides a feature whose function is missing from that list
+(`data/moodle/MoodleCourseStore.kt`).
 
 ## Web service functions (21)
 
@@ -70,6 +75,15 @@ build. For example, without `mod_forum_get_discussion_posts` the app should keep
 Announcements row and hide general forums. The service is shared, so the last `--without`
 sets its list for all its tokens; a normal token (no `--without`) is unaffected.
 
+- The functions to leave out must be in `moodle_mobile_app`'s own function list.
+- The command only touches a `tdmoodle_without` service it made (that short name, its name
+  `TigerDuck test: moodle_mobile_app without some functions`, no plugin component); it
+  refuses any other. It rebuilds the function list in one transaction under a lock, and
+  copies `moodle_mobile_app`'s download and upload settings.
+- It refuses the users the normal path refuses (suspended, deleted, unconfirmed, `nologin`)
+  and site admins. It reuses the user's valid token for the service; a new one lasts 30 days
+  (it says until when on stderr). An expired one is deleted.
+
 Checked 2026-12-13: with `--without=mod_forum_get_discussion_posts,core_comment_get_comments`
 site info lists 435 functions without those two, and the private access key is still there.
 
@@ -117,7 +131,7 @@ instead (devices.md).
    git -C tigerduck-backend grep -hoP "(core|mod|gradereport|tool)_[a-z0-9_]+" origin/main -- server | sort -u
    ```
    iOS's list also holds notification preference keys (`mod_assign_assign_notification` and similar), which aren't functions. The backend's holds names from comments.
-2. Add each new one to `$functions` (or `$pages`) in `php/app-api.php`, and to the tables above.
+2. Add each new one to `php/app-functions.php` (or a page to `$pages` in `php/app-api.php`), and to the tables above.
 3. Run `./moodle api-check`. Add seed data for the new feature to `./moodle seed` (docs/seed.md).
 
 **After an NTUST upgrade:** follow ntust-version.md to move this server to NTUST's new
