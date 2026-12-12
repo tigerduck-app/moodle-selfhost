@@ -127,9 +127,11 @@ any other host name or port to it. The default `https://localhost:8443` works on
 | Android phone over USB | the same `adb reverse` with the phone's serial |
 | iPhone, or Android over Wi-Fi | needs the LAN: see [docs/devices.md](docs/devices.md) |
 
-Apps need two debug-only changes to use this server: a base-URL override (the NTUST
-address is hard-coded) and, on Android, a network security config that trusts user CAs in
-debug builds. See [docs/devices.md](docs/devices.md).
+A debug build of the Android app points at this server with one command, as a seed user:
+`./moodle app android` (back to NTUST: `--clear`). It needs a school account signed in and
+the seeded course numbers on the class table; see
+[docs/devices.md](docs/devices.md#android-debug-builds). The iOS app has no such switch yet
+(tigerduck-app#1148).
 
 ## Commands
 
@@ -144,6 +146,7 @@ debug builds. See [docs/devices.md](docs/devices.md).
 | `./moodle cron` | Run Moodle's scheduled tasks once (notifications need this). |
 | `./moodle seed [--check] [--volume] [--me=ID] [--term=CODE]` | Fill the site with test data (replaces an earlier seed); `--check` then checks it through the apps' web service calls. See [docs/seed.md](docs/seed.md). |
 | `./moodle seed --check-only \| --list \| --remove` | Check, list or remove the existing seed. |
+| `./moodle app android [--user U] [--serial S] [--fdroid] [--clear]` | Point a debug build of the Android app at this server as a seed user (default `b11307001`); `--clear` goes back to NTUST's Moodle. |
 | `./moodle token <username> [--private]` | Print a `moodle_mobile_app` web service token for a user; `--private` adds the private token (for auto-login). |
 | `./moodle cert` | Show the HTTPS mode and certificate. |
 | `./moodle cert local [--force]` | Switch to the local CA; `--force` reissues the certificate. |

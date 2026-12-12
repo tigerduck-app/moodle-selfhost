@@ -18,31 +18,18 @@ Left for later:
 - Quiz attempts, calendar events and an `airnotifier`-only notification row: no shipped app
   code reads them today.
 
-## 2. Debug base-URL override in the apps
+## 2. Debug base-URL override in the apps (Android done)
 
-The NTUST address is hard-coded. Each app needs a debug-only setting for the Moodle base
-URL (e.g. `https://localhost:8443`), plus trust for the local CA in debug builds
-([https.md](https.md#apps-and-user-cas)).
-
-Android references:
-
-- `network/MoodleTokenService.kt:97` (`moodleBaseUrl`)
-- `network/moodle/MoodleWebservice.kt:265-266` (`SITE`, `SITE_HOST`)
-- `network/NtustSessionManager.kt:97-102` (sets the Moodle app user agent, but only for
-  the `moodle2.ntust.edu.tw` host; auto-login needs it for the local host too)
-- `network/MoodleService.kt:395`
-- `data/model/Assignment.kt:68-69`
-- `browser/BrowserAllowlist.kt`
-- `demo/DemoMoodle.kt` (demo data, probably leave as is)
-
-iOS (`tigerduck-app`) has about 49 files containing the host. The backend already reads it
-from `moodle_base_url` in `tigerduck-backend/server/config.py:127`; when the backend runs
-in Docker it needs a way to reach the server's site address (for example a certbot
-domain, or joining the `tigerduck-moodle_default` network with a host alias).
-
-Line numbers are from 2026-12-13; check them again before changing code. Then run one
-app (Android first) through: the `launch.php` token step (with the private token),
-`core_webservice_get_site_info`, auto-login, and the main screens.
+- **Android**: tigerduck-app-android#915. A debug build takes the site and the token pair
+  over adb (`./moodle app android`), sends every Moodle feature there, and never signs in
+  to it. Release builds can't switch. Checked on the emulator: the site is taken, kept at
+  each start, and the emulator reaches the site. Looking at the screens needs a school
+  account signed in and the seeded course numbers on the class table
+  ([devices.md](devices.md#android-debug-builds)).
+- **iOS**: tigerduck-app#1148 (about 49 files name the host).
+- **Backend**: it reads `moodle_base_url` (`tigerduck-backend/server/config.py`). A backend
+  container reaches a certbot domain on the LAN as is; `https://localhost:8443` needs the
+  host's address and a matching certificate name.
 
 ## 3. Optional: SSO with Keycloak
 

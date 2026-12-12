@@ -709,6 +709,52 @@ cmd_seed() {
     php /opt/tdmoodle/seed.php "${args[@]+"${args[@]}"}" < "$SEED_PASS_FILE"
 }
 
+# Points a debug build of the Android app at this server, signed in as a seed user with
+# the token pair launch.php would hand it (tigerduck-app-android's DebugMoodleReceiver).
+cmd_app() {
+  local platform="${1:-}"; [ $# -gt 0 ] && shift
+  [ "$platform" = android ] || die "Usage: ./moodle app android [--user <username>] [--serial <serial>] [--fdroid] [--clear]"
+  local user="b11307001" serial="" pkg="org.ntust.app.tigerduck" clear=0 adb pair token privatetoken
+  while [ $# -gt 0 ]; do
+    case "$1" in
+      --user) user="${2:?--user needs a username}"; shift ;;
+      --user=*) user="${1#--user=}" ;;
+      --serial) serial="${2:?--serial needs a serial}"; shift ;;
+      --serial=*) serial="${1#--serial=}" ;;
+      --fdroid) pkg="org.ntust.app.tigerduck.fdroid" ;;
+      --clear) clear=1 ;;
+      *) die "Usage: ./moodle app android [--user <username>] [--serial <serial>] [--fdroid] [--clear]" ;;
+    esac
+    shift
+  done
+  adb="$(find_adb)" || die "adb not found. Install Android platform-tools or put adb on PATH."
+  serial="$(pick_android_serial "$adb" "$serial")" || exit 1
+  "$adb" -s "$serial" shell pm path "$pkg" >/dev/null 2>&1 || die "$pkg isn't installed on $serial. Install a debug build first."
+
+  if [ "$clear" = 1 ]; then
+    "$adb" -s "$serial" shell am broadcast -a org.ntust.app.tigerduck.debug.CLEAR_MOODLE -p "$pkg" >/dev/null
+    "$adb" -s "$serial" shell am force-stop "$pkg"
+    note "$pkg on $serial is back on NTUST's Moodle (restarted)."
+    return 0
+  fi
+
+  check_docker
+  is_running webserver || die "The server isn't running. Start it with ./moodle up first."
+  pair="$(php_cli /opt/tdmoodle/token.php --username="$user" --private)" || die "No token for $user (see above)."
+  token="${pair%% *}"
+  privatetoken="${pair#* }"
+  [ -n "$token" ] && [ "$token" != "$pair" ] || die "token.php printed no token pair for $user."
+
+  say "Pointing $pkg on $serial at $WWWROOT as $user"
+  adb_reverse_if_local "$adb" "$serial"
+  # Test tokens of a test user on your own server; they go to the device over adb only.
+  "$adb" -s "$serial" shell am broadcast -a org.ntust.app.tigerduck.debug.SET_MOODLE -p "$pkg" \
+    --es site "$WWWROOT" --es token "$token" --es privatetoken "$privatetoken" >/dev/null
+  "$adb" -s "$serial" shell am force-stop "$pkg"
+  note "Done; the app restarts on its next open. Back to NTUST: ./moodle app android --clear"
+  note "The app only receives this in a debug build (release builds have no receiver)."
+}
+
 cmd_token() {
   local user="" private=""
   while [ $# -gt 0 ]; do
@@ -824,6 +870,34 @@ find_adb() {
   return 1
 }
 
+# The device to use: --serial, else ANDROID_SERIAL, else the only one connected.
+#   pick_android_serial <adb> <serial or "">
+pick_android_serial() {
+  local adb="$1" serial="${2:-${ANDROID_SERIAL:-}}" devices count
+  if [ -z "$serial" ]; then
+    devices="$("$adb" devices | awk 'NR > 1 && $2 == "device" { print $1 }')"
+    count="$(printf '%s\n' "$devices" | grep -c . || true)"
+    if [ "$count" = 1 ]; then
+      serial="$devices"
+    else
+      die "Pick a device with --serial <serial> (or ANDROID_SERIAL). Connected: $(printf '%s' "$devices" | tr '\n' ' ')"
+    fi
+  fi
+  printf '%s\n' "$serial"
+}
+
+# A device reaches https://localhost:PORT through adb reverse; any other site address it
+# reaches on its own network.
+adb_reverse_if_local() {
+  local adb="$1" serial="$2"
+  if [ "$HOST" = localhost ] || [ "$HOST" = 127.0.0.1 ]; then
+    "$adb" -s "$serial" reverse "tcp:$PORT" "tcp:$PORT" >/dev/null
+    note "adb reverse tcp:$PORT tcp:$PORT"
+  else
+    note "Skipped adb reverse: the site address uses $HOST, not localhost."
+  fi
+}
+
 trust_android() {
   local apply="$1" serial="$2" adb
   echo "Android emulator or USB device"
@@ -843,25 +917,10 @@ trust_android() {
   [ "$apply" = 1 ] || return 0
 
   adb="$(find_adb)" || die "adb not found. Install Android platform-tools or put adb on PATH."
-  serial="${serial:-${ANDROID_SERIAL:-}}"
-  if [ -z "$serial" ]; then
-    local devices count
-    devices="$("$adb" devices | awk 'NR > 1 && $2 == "device" { print $1 }')"
-    count="$(printf '%s\n' "$devices" | grep -c . || true)"
-    if [ "$count" = 1 ]; then
-      serial="$devices"
-    else
-      die "Pick a device with --serial <serial> (or ANDROID_SERIAL). Connected: $(printf '%s' "$devices" | tr '\n' ' ')"
-    fi
-  fi
+  serial="$(pick_android_serial "$adb" "$serial")" || exit 1
   echo
   say "Applying to $serial"
-  if [ "$HOST" = localhost ] || [ "$HOST" = 127.0.0.1 ]; then
-    "$adb" -s "$serial" reverse "tcp:$PORT" "tcp:$PORT"
-    note "adb reverse tcp:$PORT tcp:$PORT"
-  else
-    note "Skipped adb reverse: the site address uses $HOST, not localhost."
-  fi
+  adb_reverse_if_local "$adb" "$serial"
   if [ "$CERT_MODE" = local ]; then
     "$adb" -s "$serial" push "$LOCAL_CA" /sdcard/Download/tdmoodle-local-ca.crt
     note "Now install it on the device (step 3 above)."
@@ -977,6 +1036,9 @@ Commands
                      --check then checks it through the apps' web service calls
                      (--check-only checks the existing seed); --list prints the seeded
                      users and courses; --remove deletes them.
+  app android        Point a debug build of the Android app at this server as a seed user:
+                     --user <username> (default b11307001), --serial <serial>, --fdroid
+                     (the F-Droid build), --clear (back to NTUST's Moodle).
   token <username>   Print a moodle_mobile_app web service token for a user. --private
                      prints the token and its private token (for auto-login).
   cert               Show the HTTPS mode and certificate.
@@ -1010,6 +1072,7 @@ main() {
     shell) cmd_shell "$@" ;;
     cron) cmd_cron "$@" ;;
     seed) cmd_seed "$@" ;;
+    app) cmd_app "$@" ;;
     token) cmd_token "$@" ;;
     cert) cmd_cert "$@" ;;
     trust) cmd_trust "$@" ;;

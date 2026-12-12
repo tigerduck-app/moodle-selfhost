@@ -191,6 +191,10 @@ certificate (chain YE1 → Root YE → ISRG Root X2), Caddy serving it on
 macOS's own trust store), the switch from local mode (wwwroot moved and caches purged),
 and `renew --dry-run`.
 
+Local CA on the iOS simulator (2026-12-13, iOS 27.2): `xcrun simctl keychain booted
+add-root-cert certs/local/ca/rootCA.pem`, the command `./moodle trust ios --apply` runs;
+Safari then opened a page served with `certs/local/cert.pem` with no warning.
+
 ### Troubleshooting
 
 - **`Incorrect TXT record "…" found at _acme-challenge.<name>`** right after another

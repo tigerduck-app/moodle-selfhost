@@ -71,9 +71,57 @@ may have to allow incoming connections for Docker.
 
 ## Pointing the apps at this server
 
-The NTUST address is hard-coded in the apps, so each app needs a **debug-only** base-URL
-override (not built yet; see [roadmap.md](roadmap.md)). Once it exists, test from the
-`launch.php` step on: this server has Moodle's own login form instead of NTUST's SSO.
+### Android (debug builds)
+
+A debug build of the Android app can send every Moodle feature to this server
+(tigerduck-app-android#915). NTUST signs in through its SSO, which this server doesn't
+have, so the app doesn't sign in here at all: it takes the token pair `launch.php` would
+hand it, from `./moodle token <user> --private`. Release builds can't switch.
+
+```bash
+./moodle app android                     # the only device, as b11307001
+./moodle app android --serial emulator-5554 --user b11307002
+./moodle app android --fdroid            # the F-Droid debug build
+./moodle app android --clear             # back to NTUST's Moodle
+```
+
+It runs `adb reverse` when the site address is `localhost`, sends the debug-only
+`SET_MOODLE` broadcast with the site and both tokens, and stops the app so it starts
+clean. The app logs `DebugMoodle: Moodle -> <site>` (token lengths only) when it takes
+the site, and `(kept from before)` at each start. With the local CA, also run
+`./moodle trust android --apply` once; the debug build trusts user CAs.
+
+What the app still needs from you:
+
+1. **A school account signed in.** Moodle's pages in the app belong to the signed-in
+   student; the app has no Moodle-only sign-in, and the demo account sends nothing.
+   Sign in with your own account, then point the app here.
+2. **Your student ID as the seed's main student**, so the app's "me" and the backend's
+   check (`username` must equal the student ID) agree:
+   `./moodle seed --me=<your student ID>`, then
+   `./moodle app android --user <your student ID, lowercase>`.
+3. **The seeded course numbers on your class table.** The app joins Moodle courses to the
+   class table by course number (`idnumber` = term + course number), and the class table
+   comes from the school, not Moodle. Add the courses you want to look at by hand
+   (class table, Add course): `CS3005301`, `CS5164701`, `AS5140701`, `CS5150701`,
+   `3CS3003302`, `EE5428701`, `CS2001301`, `PE139B022`. With an empty class table the
+   app takes every current-term Moodle course instead.
+4. **The backend, if you test TigerSync too.** In local mode the app signs in to the
+   TigerDuck backend with the local token as `moodle_token`, as it sends NTUST's today. A
+   debug build talks to your local backend; set its `moodle_base_url` to this server's
+   site address. A backend container reaches a certbot domain on the LAN as is; for
+   `https://localhost:8443` it needs the host's address instead (for example
+   `host.docker.internal`, with a certificate name that matches).
+
+### iOS
+
+The iOS app has no override yet; tigerduck-app#1148 tracks it. Until then, test the
+web service with `./moodle token` and `curl`.
+
+### The login flow itself
+
+`launch.php` works here as on NTUST, from the login step on (this server has Moodle's own
+login form instead of NTUST's SSO):
 
 1. The app opens
    `<wwwroot>/admin/tool/mobile/launch.php?service=moodle_mobile_app&passport=<n>&urlscheme=moodlemobile`
@@ -86,15 +134,16 @@ override (not built yet; see [roadmap.md](roadmap.md)). Once it exists, test fro
    `MoodleMobile`) and allows one key per user per 60 seconds here (360 on NTUST).
 
 `./moodle token <username>` prints a token for a user without the login, for backend or
-`curl` testing:
+`curl` testing (`--private` adds the private token):
 
 ```bash
-TOKEN=$(./moodle token student1)
-curl -s --cacert certs/local/ca/rootCA.pem https://localhost:8443/webservice/rest/server.php \
+TOKEN=$(./moodle token b11307001)
+curl -s https://<site address>/webservice/rest/server.php \
   -d wstoken="$TOKEN" -d wsfunction=core_webservice_get_site_info -d moodlewsrestformat=json
 ```
+(Add `--cacert certs/local/ca/rootCA.pem` in local CA mode unless you trusted the CA.)
 
 The backend reads the Moodle address from its `moodle_base_url` setting
 (`tigerduck-backend/server/config.py`). From inside a Docker container, `localhost` is
-the container itself, so a containerized backend needs another way to reach the site
-address; see [roadmap.md](roadmap.md).
+the container itself; a certbot domain that resolves to the host's LAN address works from
+containers as is (checked from this stack's own webserver container).
