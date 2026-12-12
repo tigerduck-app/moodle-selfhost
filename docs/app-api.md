@@ -82,7 +82,8 @@ sets its list for all its tokens; a normal token (no `--without`) is unaffected.
   copies `moodle_mobile_app`'s download and upload settings.
 - It refuses the users the normal path refuses (suspended, deleted, unconfirmed, `nologin`)
   and site admins. It reuses the user's valid token for the service; a new one lasts 30 days
-  (it says until when on stderr). An expired one is deleted.
+  (it says until when on stderr). Expired ones are deleted, and so are ones without an end
+  date (an earlier version of the command made those).
 
 Checked 2026-12-13: with `--without=mod_forum_get_discussion_posts,core_comment_get_comments`
 site info lists 435 functions without those two, and the private access key is still there.

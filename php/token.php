@@ -124,13 +124,14 @@ function tdmoodle_without_token(stdClass $user, stdClass $mobile, array $without
         $lock->release();
     }
 
-    // Reuse a valid token of this user for the service; drop expired ones.
+    // Reuse a valid token of this user for the service; drop expired ones, and ones without an
+    // end date (an earlier version made those).
     $now = time();
     $token = null;
     $tokens = $DB->get_records('external_tokens', ['userid' => $user->id, 'externalserviceid' => $service->id,
         'tokentype' => EXTERNAL_TOKEN_PERMANENT], 'timecreated DESC');
     foreach ($tokens as $candidate) {
-        if (!empty($candidate->validuntil) && $candidate->validuntil < $now) {
+        if (empty($candidate->validuntil) || $candidate->validuntil < $now) {
             $DB->delete_records('external_tokens', ['id' => $candidate->id]);
         } else if (!$token) {
             $token = $candidate;
@@ -145,8 +146,8 @@ function tdmoodle_without_token(stdClass $user, stdClass $mobile, array $without
         $token->privatetoken = random_string(64);
         $DB->set_field('external_tokens', 'privatetoken', $token->privatetoken, ['id' => $token->id]);
     }
-    $until = empty($token->validuntil) ? 'no end date' : 'valid until ' . date('Y-m-d H:i', $token->validuntil)
-        . ' (tokens of this service last ' . TDMOODLE_WITHOUT_DAYS . ' days)';
+    $until = 'valid until ' . date('Y-m-d H:i', $token->validuntil) . ' (tokens of this service last '
+        . TDMOODLE_WITHOUT_DAYS . ' days)';
     fwrite(STDERR, 'Service ' . TDMOODLE_WITHOUT['shortname'] . ' now leaves out: ' . implode(', ', $without)
         . "; the token is $until\n");
     return [$token, $token->privatetoken];
