@@ -94,6 +94,9 @@ to your machine.
      Android emulator or USB devices with `adb reverse tcp:8443 tcp:8443`; or
    - `moodle.dev.example.com A 192.168.1.20` (your LAN IP) for phones on Wi-Fi. Then set
      `TDMOODLE_BIND=0.0.0.0`.
+
+   On Cloudflare, set the record to *DNS only* (grey cloud). A proxied record answers
+   with Cloudflare's addresses, not yours.
 2. **API credentials** for certbot's DNS plugin, saved in `secrets/dns-credentials.ini`
    (gitignored; `chmod 600` it). For Cloudflare, make an API token with
    *Zone > DNS > Edit* for that zone only:
@@ -109,7 +112,7 @@ to your machine.
    TDMOODLE_HOST=moodle.dev.example.com
    TDMOODLE_CERTBOT_DNS_PLUGIN=cloudflare
    TDMOODLE_CERTBOT_CREDENTIALS=secrets/dns-credentials.ini
-   TDMOODLE_CERTBOT_EMAIL=you@example.com     # optional, for expiry notices
+   TDMOODLE_CERTBOT_EMAIL=you@example.com     # optional, for account notices
    ```
 4. **Test against staging first** (no certificate saved, high rate limits):
    ```bash
