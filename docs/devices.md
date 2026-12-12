@@ -82,26 +82,48 @@ hand it, from `./moodle token <user> --private`. Release builds can't switch.
 ./moodle app android                     # the only device, as the seed's main student
 ./moodle app android --serial emulator-5554 --user b11307002
 ./moodle app android --fdroid            # the F-Droid debug build
+./moodle app android --no-launch         # don't start the app afterwards
 ./moodle app android --clear             # back to NTUST's Moodle
 ```
 
 It runs `adb reverse` when the site address is `localhost`, then sends the debug-only
 `SET_MOODLE` broadcast straight to the receiver
 (`-n <package>/org.ntust.app.tigerduck.debug.DebugMoodleReceiver --include-stopped-packages`)
-with the site and both tokens, and stops the app so it starts clean. The tokens go to the
-device on adb's standard input, so they never appear in this machine's process list (on the
-device they are `am`'s arguments for a moment, which is fine for test tokens on a test
-device). The receiver only takes broadcasts from a sender holding `android.permission.DUMP`,
-which `adb shell` has.
+with the site, both tokens and the certificate pin (below). The tokens go to the device on
+adb's standard input, so they never appear in this machine's process list (on the device they
+are `am`'s arguments for a moment, which is fine for test tokens on a test device). The
+receiver only takes broadcasts from a sender holding `android.permission.DUMP`, which
+`adb shell` has.
 
-The app's log line is the acknowledgment: the command clears the device log, then waits up
-to 5 seconds for `I DebugMoodle: Moodle -> <site> (token 32 chars, private token 64 chars)`
-(`(NTUST's)` for `--clear`), and fails with "didn't acknowledge it" when it doesn't come:
-the package isn't a debug build or predates the receiver. (A current receiver stops its own
-process after saving, so the broadcast's result code means nothing.) At each start the app
-logs `(kept from before)`. `--serial` must name a connected device in the `device` state;
-with several devices connected, name one. With the local CA, also run
-`./moodle trust android --apply` once; the debug build trusts user CAs.
+The app's log line is the acknowledgment. The command notes the device's clock, sends the
+broadcast, and waits up to 5 seconds for a newer
+`I DebugMoodle: Moodle -> <site> (token 32 chars, private token 64 chars)` line (`(NTUST's)`
+for `--clear`); it reads with `logcat -d -T <time>` and never clears the device log. When the
+line doesn't come it fails, and prints the receiver's lines that did arrive (for example
+"ignoring SET_MOODLE" or "could not keep"; they name the site and token lengths, never a
+token), or says the package isn't a debug build or predates the receiver. The receiver stops
+the app after saving, so the broadcast's result code means nothing; the setting applies at the
+app's next start. So the command then force-stops the app and starts it again
+(`monkey -p <package> -c android.intent.category.LAUNCHER 1`), unless `--no-launch`. At each
+start the app logs `(kept from before)`. `--serial` must name a connected device in the
+`device` state; with several devices connected, name one.
+
+#### Trusting the certificate
+
+The app has to trust the certificate the server serves. Three ways:
+
+- **Local CA** (`TDMOODLE_CERT_MODE=local`): install the CA on the device once with
+  `./moodle trust android --apply` (or the steps `./moodle trust android` prints); the debug
+  build trusts user CAs. Works for every certificate that CA signs, renewals included.
+- **certbot** (`TDMOODLE_CERT_MODE=certbot`): a public Let's Encrypt certificate. Nothing to do.
+- **The debug pin**: `./moodle app android` sends `--es certsha256 <hex>`, the SHA-256 of the
+  leaf certificate the server serves (fetched live with `openssl s_client`, the same value as
+  `./moodle cert` shows, in lowercase without colons). When the device doesn't trust the
+  certificate, a debug build accepts that exact leaf for that exact origin: handy for `https`
+  on a bare IP address. Debug builds only; no other site or certificate is affected. A pinned
+  site's renewed or reissued certificate no longer matches: run `./moodle app android` again,
+  or use "Trust this certificate" in the app's Developer → Moodle backend page. If the command
+  can't fetch the certificate, it says so and sends no pin.
 
 What the app still needs from you:
 

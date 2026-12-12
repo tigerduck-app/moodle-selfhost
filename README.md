@@ -149,12 +149,12 @@ the seeded course numbers on the class table; see
 | `./moodle logs [service]` | Follow the logs of `proxy`, `webserver`, `db` or `mailpit`. |
 | `./moodle shell` | Bash in the webserver container, in the Moodle folder. |
 | `./moodle cron` | Run Moodle's scheduled tasks once (notifications need this). |
-| `./moodle seed [--check] [--volume] [--me=ID] [--term=CODE]` | Fill the site with test data (replaces an earlier seed); `--check` then checks it through the apps' web service calls. See [docs/seed.md](docs/seed.md). |
+| `./moodle seed [--check] [--volume] [--me=ID] [--term=CODE] [--by-markers]` | Fill the site with test data (replaces an earlier seed); `--check` then checks it through the apps' web service calls; `--by-markers` removes an unrecorded earlier seed. See [docs/seed.md](docs/seed.md). |
 | `./moodle seed --check-only \| --list \| --remove` | Check, list or remove the existing seed. |
-| `./moodle app android [--user U] [--serial S] [--fdroid] [--without=F,...] [--clear]` | Point a debug build of the Android app at this server as a seed user (default: the seed's main student, `b11307001` or your `--me` ID), and wait for the app's log line that it took the site; `--clear` goes back to NTUST's Moodle. See [docs/devices.md](docs/devices.md). |
+| `./moodle app android [--user U] [--serial S] [--fdroid] [--without=F,...] [--no-launch] [--clear]` | Point a debug build of the Android app at this server as a seed user (default: the seed's main student, `b11307001` or your `--me` ID), with a pin of the served certificate; wait for the app's log line that it took the site, then restart it (`--no-launch`: don't). `--clear` goes back to NTUST's Moodle. See [docs/devices.md](docs/devices.md). |
 | `./moodle api-check [user]` | Check the site offers every Moodle function and page the apps and backend use, and that site info lists them for a seed student. See [docs/app-api.md](docs/app-api.md). |
 | `./moodle token <username> [--private]` | Print a `moodle_mobile_app` web service token for a user; `--private` adds the private token (for auto-login). |
-| `./moodle cert` | Show the HTTPS mode and certificate. |
+| `./moodle cert` | Show the HTTPS mode and certificate, and the SHA-256 fingerprint of the certificate the server serves now. |
 | `./moodle cert local [--force]` | Switch to the local CA; `--force` reissues the certificate. |
 | `./moodle cert certbot [--staging] [--dry-run] [--force] [--print]` | Get a Let's Encrypt certificate and switch to it. |
 | `./moodle cert renew [--force] [--dry-run]` | Renew the certificate of the current mode. |

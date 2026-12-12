@@ -756,8 +756,9 @@ cmd_seed() {
 # the token pair launch.php would hand it (tigerduck-app-android's DebugMoodleReceiver).
 cmd_app() {
   local platform="${1:-}"; [ $# -gt 0 ] && shift
-  [ "$platform" = android ] || die "Usage: ./moodle app android [--user <username>] [--serial <serial>] [--fdroid] [--without=<functions>] [--clear]"
-  local user="" serial="" pkg="org.ntust.app.tigerduck" clear=0 without="" adb pair token privatetoken
+  local usage="Usage: ./moodle app android [--user <username>] [--serial <serial>] [--fdroid] [--without=<functions>] [--no-launch] [--clear]"
+  [ "$platform" = android ] || die "$usage"
+  local user="" serial="" pkg="org.ntust.app.tigerduck" clear=0 without="" launch=1 adb pair token privatetoken
   while [ $# -gt 0 ]; do
     case "$1" in
       --user) user="${2:?--user needs a username}"; shift ;;
@@ -767,7 +768,8 @@ cmd_app() {
       --fdroid) pkg="org.ntust.app.tigerduck.fdroid" ;;
       --clear) clear=1 ;;
       --without=*) without="$1" ;;
-      *) die "Usage: ./moodle app android [--user <username>] [--serial <serial>] [--fdroid] [--without=<functions>] [--clear]" ;;
+      --no-launch) launch=0 ;;
+      *) die "$usage" ;;
     esac
     shift
   done
@@ -775,16 +777,16 @@ cmd_app() {
   serial="$(pick_android_serial "$adb" "$serial")" || exit 1
   "$adb" -s "$serial" shell pm path "$pkg" >/dev/null 2>&1 || die "$pkg isn't installed on $serial. Install a debug build first."
 
-  local receiver="$pkg/org.ntust.app.tigerduck.debug.DebugMoodleReceiver"
-  local stale="the debug build of $pkg on $serial didn't acknowledge it (no DebugMoodle log line): it isn't a debug build, or it predates DebugMoodleReceiver. Install a current debug build."
+  local receiver="$pkg/org.ntust.app.tigerduck.debug.DebugMoodleReceiver" since before
 
   if [ "$clear" = 1 ]; then
-    "$adb" -s "$serial" logcat -c
+    since="$(device_log_time "$adb" "$serial")"
+    before="$(debug_moodle_log "$adb" "$serial" "$since" | grep -cF -- "(NTUST's)" || true)"
     "$adb" -s "$serial" shell am broadcast -a org.ntust.app.tigerduck.debug.CLEAR_MOODLE -n "$receiver" \
       --include-stopped-packages >/dev/null
-    wait_for_debug_moodle "$adb" "$serial" "(NTUST's)" || die "Not cleared: $stale"
-    "$adb" -s "$serial" shell am force-stop "$pkg"
-    note "$pkg on $serial is back on NTUST's Moodle (from its next start)."
+    wait_for_debug_moodle "$adb" "$serial" "$since" "(NTUST's)" "$before" || debug_moodle_failed "$adb" "$serial" "$since" "$pkg" "Not cleared"
+    restart_app "$adb" "$serial" "$pkg" "$launch"
+    note "$pkg on $serial is back on NTUST's Moodle."
     return 0
   fi
 
@@ -796,34 +798,105 @@ cmd_app() {
   privatetoken="${pair#* }"
   [ -n "$token" ] && [ "$token" != "$pair" ] || die "token.php printed no token pair for $user."
 
+  # The debug pin: the SHA-256 of the leaf certificate the server serves now (lowercase hex, no
+  # colons). The app trusts that exact leaf for this exact origin when the device doesn't.
+  local served pin="" pinarg=""
+  if served="$(served_cert_sha256)"; then
+    pin="$(printf '%s' "$served" | tr -d ':' | tr 'A-F' 'a-f')"
+    pinarg="--es certsha256 $pin"
+  else
+    warn "Couldn't fetch the certificate $WWWROOT serves, so no pin is sent (the device must trust it: docs/devices.md)."
+  fi
+
   say "Pointing $pkg on $serial at $WWWROOT as $user"
   adb_reverse_if_local "$adb" "$serial"
-  "$adb" -s "$serial" logcat -c
+  since="$(device_log_time "$adb" "$serial")"
+  # The receiver's line, not the "(kept from before)" one the app logs at each start.
+  local ack="Moodle -> $WWWROOT (token "
+  before="$(debug_moodle_log "$adb" "$serial" "$since" | grep -cF -- "$ack" || true)"
   # The tokens go to the device on adb's stdin, so they never show in this machine's process
   # list. On the device they are arguments of am for a moment (its process list): test tokens
   # of a test user on a test device, which is acceptable. The receiver is named explicitly
   # (it needs the DUMP permission the shell holds), and reaches a stopped app too. The app's
-  # log line is the acknowledgment: a current receiver stops its own process after saving, so
-  # the broadcast's result code says nothing.
+  # log line is the acknowledgment: the receiver stops its own process after saving, so the
+  # broadcast's result code says nothing.
   printf '%s\n%s\n' "$token" "$privatetoken" | "$adb" -s "$serial" shell \
-    "read -r t; read -r p; am broadcast -a org.ntust.app.tigerduck.debug.SET_MOODLE -n $receiver --include-stopped-packages --es site $WWWROOT --es token \"\$t\" --es privatetoken \"\$p\"" >/dev/null
-  wait_for_debug_moodle "$adb" "$serial" "Moodle -> $WWWROOT (" || die "Not set: $stale"
-  "$adb" -s "$serial" shell am force-stop "$pkg"
-  note "Done; the app uses $WWWROOT from its next open. Back to NTUST: ./moodle app android --clear"
+    "read -r t; read -r p; am broadcast -a org.ntust.app.tigerduck.debug.SET_MOODLE -n $receiver --include-stopped-packages --es site $WWWROOT --es token \"\$t\" --es privatetoken \"\$p\" $pinarg" >/dev/null
+  wait_for_debug_moodle "$adb" "$serial" "$since" "$ack" "$before" || debug_moodle_failed "$adb" "$serial" "$since" "$pkg" "Not set"
+  restart_app "$adb" "$serial" "$pkg" "$launch"
+  note "Done${pin:+, with the certificate pin $pin}. Back to NTUST: ./moodle app android --clear"
 }
 
-# Waits up to 5 seconds for the debug receiver's log line (tag DebugMoodle) holding <text>.
-# The caller clears the device log first, so an older line can't count.
-#   wait_for_debug_moodle <adb> <serial> <text>
+# The device's clock now, in logcat's -T form ("MM-DD hh:mm:ss.000"), so only newer lines are
+# read; empty when adb can't tell (then the lines are counted before and after instead). The
+# device log is never cleared: it holds other apps' lines too.
+#   device_log_time <adb> <serial>
+device_log_time() {
+  # One string: adb shell joins its arguments with spaces for the device's shell.
+  "$1" -s "$2" shell "date +'%m-%d %H:%M:%S.000'" 2>/dev/null | tr -d '\r' || true
+}
+
+# The receiver's lines (tag DebugMoodle) since <since>, or all of them when <since> is empty.
+# They name the site and token lengths, never a token. The tag is the same in every build on
+# the device (play and fdroid); only the broadcast's explicit receiver tells them apart.
+#   debug_moodle_log <adb> <serial> <since>
+debug_moodle_log() {
+  local adb="$1" serial="$2" since="$3"
+  if [ -n "$since" ]; then
+    "$adb" -s "$serial" logcat -d -T "$since" -s DebugMoodle:I 2>/dev/null | grep -F 'DebugMoodle' || true
+  else
+    "$adb" -s "$serial" logcat -d -s DebugMoodle:I 2>/dev/null | grep -F 'DebugMoodle' || true
+  fi
+}
+
+# Waits up to 5 seconds for one more receiver line holding <text> than the <before> count.
+#   wait_for_debug_moodle <adb> <serial> <since> <text> <before>
 wait_for_debug_moodle() {
-  local adb="$1" serial="$2" text="$3" i
+  local adb="$1" serial="$2" since="$3" text="$4" before="${5:-0}" i n
   for i in 1 2 3 4 5 6 7 8 9 10; do
-    if "$adb" -s "$serial" logcat -d -s DebugMoodle:I 2>/dev/null | grep -qF -- "$text"; then
-      return 0
-    fi
+    n="$(debug_moodle_log "$adb" "$serial" "$since" | grep -cF -- "$text" || true)"
+    [ "${n:-0}" -gt "${before:-0}" ] && return 0
     sleep 0.5
   done
   return 1
+}
+
+# No acknowledgment: shows the receiver's lines that did arrive (e.g. "ignoring SET_MOODLE" or
+# "could not keep"), or says the build has no receiver, then dies.
+#   debug_moodle_failed <adb> <serial> <since> <pkg> <what>
+debug_moodle_failed() {
+  local lines
+  lines="$(debug_moodle_log "$1" "$2" "$3")"
+  if [ -n "$lines" ]; then
+    printf 'The app logged (tag DebugMoodle):\n%s\n' "$lines" >&2
+    die "$5: the debug build of $4 on $2 answered but didn't take it (above)."
+  fi
+  die "$5: the debug build of $4 on $2 didn't acknowledge it (no DebugMoodle line): it isn't a debug build, or it predates DebugMoodleReceiver. Install a current debug build."
+}
+
+# Stops the app (the receiver already did, but older builds don't), then starts it again so
+# the new setting applies now, unless --no-launch.
+#   restart_app <adb> <serial> <pkg> <launch: 1 or 0>
+restart_app() {
+  "$1" -s "$2" shell am force-stop "$3"
+  if [ "$4" = 1 ]; then
+    "$1" -s "$2" shell monkey -p "$3" -c android.intent.category.LAUNCHER 1 >/dev/null 2>&1 ||
+      warn "Couldn't start $3; open it yourself."
+  fi
+}
+
+# SHA-256 fingerprint of the leaf certificate the proxy serves at the site address, fetched
+# live (not from certs/), as openssl prints it: colon-grouped uppercase hex. Fails when the
+# server can't be reached or openssl is missing.
+served_cert_sha256() {
+  command -v openssl >/dev/null 2>&1 || return 1
+  local out
+  out="$(openssl s_client -connect "$CONNECT_IP:$PORT" -servername "$HOST" </dev/null 2>/dev/null |
+    openssl x509 -noout -fingerprint -sha256 2>/dev/null)" || return 1
+  out="${out#*=}"
+  local re='^([0-9A-F]{2}:){31}[0-9A-F]{2}$'
+  [[ $out =~ $re ]] || return 1
+  printf '%s\n' "$out"
 }
 
 # The seed's main student (b11307001, or the --me ID), or dies when there's no seed.
@@ -915,6 +988,12 @@ cmd_cert() {
       fi
       if [ -f "$CERTS/local/cert.pem" ] || certbot_cert_exists; then
         echo "Cert: $(cert_summary)"
+      fi
+      local served
+      if served="$(served_cert_sha256)"; then
+        echo "Served at $WWWROOT, SHA-256: $served"
+      else
+        echo "Served at $WWWROOT: couldn't fetch the certificate (is the server up? ./moodle up)"
       fi
       ;;
     local)
@@ -1153,7 +1232,8 @@ Commands
   app android        Point a debug build of the Android app at this server as a seed user:
                      --user <username> (default: the seed's main student), --serial <serial>, --fdroid
                      (the F-Droid build), --without=<functions> (a token whose site info leaves
-                     them out), --clear (back to NTUST's Moodle).
+                     them out), --clear (back to NTUST's Moodle), --no-launch (don't start the
+                     app afterwards). Sends a pin of the served certificate (docs/devices.md).
   api-check [user]   Check the site offers every web service function and page the apps and
                      backend use (docs/app-api.md), and that site info lists them for a seed
                      student (default: the seed's main student).
@@ -1161,7 +1241,8 @@ Commands
                      prints the token and its private token (for auto-login);
                      --without=<function>,... gives a token whose service leaves those
                      functions out, to test the apps' feature gating.
-  cert               Show the HTTPS mode and certificate.
+  cert               Show the HTTPS mode and certificate, and the SHA-256 of the certificate
+                     the server serves now.
   cert local         Use the local CA (default). --force reissues the certificate.
   cert certbot       Get a Let's Encrypt certificate for TDMOODLE_HOST through DNS-01
                      and switch to it. --staging, --dry-run, --force, --print (show the
