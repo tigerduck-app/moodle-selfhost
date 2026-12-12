@@ -85,10 +85,22 @@ hand it, from `./moodle token <user> --private`. Release builds can't switch.
 ./moodle app android --clear             # back to NTUST's Moodle
 ```
 
-It runs `adb reverse` when the site address is `localhost`, sends the debug-only
-`SET_MOODLE` broadcast with the site and both tokens, and stops the app so it starts
-clean. The app logs `DebugMoodle: Moodle -> <site>` (token lengths only) when it takes
-the site, and `(kept from before)` at each start. With the local CA, also run
+It runs `adb reverse` when the site address is `localhost`, then sends the debug-only
+`SET_MOODLE` broadcast straight to the receiver
+(`-n <package>/org.ntust.app.tigerduck.debug.DebugMoodleReceiver --include-stopped-packages`)
+with the site and both tokens, and stops the app so it starts clean. The tokens go to the
+device on adb's standard input, so they never appear in this machine's process list (on the
+device they are `am`'s arguments for a moment, which is fine for test tokens on a test
+device). The receiver only takes broadcasts from a sender holding `android.permission.DUMP`,
+which `adb shell` has.
+
+The app's log line is the acknowledgment: the command clears the device log, then waits up
+to 5 seconds for `I DebugMoodle: Moodle -> <site> (token 32 chars, private token 64 chars)`
+(`(NTUST's)` for `--clear`), and fails with "didn't acknowledge it" when it doesn't come:
+the package isn't a debug build or predates the receiver. (A current receiver stops its own
+process after saving, so the broadcast's result code means nothing.) At each start the app
+logs `(kept from before)`. `--serial` must name a connected device in the `device` state;
+with several devices connected, name one. With the local CA, also run
 `./moodle trust android --apply` once; the debug build trusts user CAs.
 
 What the app still needs from you:

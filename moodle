@@ -762,8 +762,8 @@ cmd_app() {
     case "$1" in
       --user) user="${2:?--user needs a username}"; shift ;;
       --user=*) user="${1#--user=}" ;;
-      --serial) serial="${2:?--serial needs a serial}"; shift ;;
-      --serial=*) serial="${1#--serial=}" ;;
+      --serial) [ -n "${2:-}" ] || die "--serial needs a serial"; serial="$2"; shift ;;
+      --serial=*) serial="${1#--serial=}"; [ -n "$serial" ] || die "--serial= needs a serial" ;;
       --fdroid) pkg="org.ntust.app.tigerduck.fdroid" ;;
       --clear) clear=1 ;;
       --without=*) without="$1" ;;
@@ -775,10 +775,16 @@ cmd_app() {
   serial="$(pick_android_serial "$adb" "$serial")" || exit 1
   "$adb" -s "$serial" shell pm path "$pkg" >/dev/null 2>&1 || die "$pkg isn't installed on $serial. Install a debug build first."
 
+  local receiver="$pkg/org.ntust.app.tigerduck.debug.DebugMoodleReceiver"
+  local stale="the debug build of $pkg on $serial didn't acknowledge it (no DebugMoodle log line): it isn't a debug build, or it predates DebugMoodleReceiver. Install a current debug build."
+
   if [ "$clear" = 1 ]; then
-    "$adb" -s "$serial" shell am broadcast -a org.ntust.app.tigerduck.debug.CLEAR_MOODLE -p "$pkg" >/dev/null
+    "$adb" -s "$serial" logcat -c
+    "$adb" -s "$serial" shell am broadcast -a org.ntust.app.tigerduck.debug.CLEAR_MOODLE -n "$receiver" \
+      --include-stopped-packages >/dev/null
+    wait_for_debug_moodle "$adb" "$serial" "(NTUST's)" || die "Not cleared: $stale"
     "$adb" -s "$serial" shell am force-stop "$pkg"
-    note "$pkg on $serial is back on NTUST's Moodle (restarted)."
+    note "$pkg on $serial is back on NTUST's Moodle (from its next start)."
     return 0
   fi
 
@@ -792,12 +798,32 @@ cmd_app() {
 
   say "Pointing $pkg on $serial at $WWWROOT as $user"
   adb_reverse_if_local "$adb" "$serial"
-  # Test tokens of a test user on your own server; they go to the device over adb only.
-  "$adb" -s "$serial" shell am broadcast -a org.ntust.app.tigerduck.debug.SET_MOODLE -p "$pkg" \
-    --es site "$WWWROOT" --es token "$token" --es privatetoken "$privatetoken" >/dev/null
+  "$adb" -s "$serial" logcat -c
+  # The tokens go to the device on adb's stdin, so they never show in this machine's process
+  # list. On the device they are arguments of am for a moment (its process list): test tokens
+  # of a test user on a test device, which is acceptable. The receiver is named explicitly
+  # (it needs the DUMP permission the shell holds), and reaches a stopped app too. The app's
+  # log line is the acknowledgment: a current receiver stops its own process after saving, so
+  # the broadcast's result code says nothing.
+  printf '%s\n%s\n' "$token" "$privatetoken" | "$adb" -s "$serial" shell \
+    "read -r t; read -r p; am broadcast -a org.ntust.app.tigerduck.debug.SET_MOODLE -n $receiver --include-stopped-packages --es site $WWWROOT --es token \"\$t\" --es privatetoken \"\$p\"" >/dev/null
+  wait_for_debug_moodle "$adb" "$serial" "Moodle -> $WWWROOT (" || die "Not set: $stale"
   "$adb" -s "$serial" shell am force-stop "$pkg"
-  note "Done; the app restarts on its next open. Back to NTUST: ./moodle app android --clear"
-  note "The app only receives this in a debug build (release builds have no receiver)."
+  note "Done; the app uses $WWWROOT from its next open. Back to NTUST: ./moodle app android --clear"
+}
+
+# Waits up to 5 seconds for the debug receiver's log line (tag DebugMoodle) holding <text>.
+# The caller clears the device log first, so an older line can't count.
+#   wait_for_debug_moodle <adb> <serial> <text>
+wait_for_debug_moodle() {
+  local adb="$1" serial="$2" text="$3" i
+  for i in 1 2 3 4 5 6 7 8 9 10; do
+    if "$adb" -s "$serial" logcat -d -s DebugMoodle:I 2>/dev/null | grep -qF -- "$text"; then
+      return 0
+    fi
+    sleep 0.5
+  done
+  return 1
 }
 
 # The seed's main student (b11307001, or the --me ID), or dies when there's no seed.
@@ -812,7 +838,7 @@ seed_main_user() {
 # use (php/app-api.php, docs/app-api.md), then asks site info over HTTPS with a seed
 # student's token, as the apps do.
 cmd_api_check() {
-  local user="${1:-}" token names info missing="" name rc=0
+  local user="${1:-}" token response code nl=$'\n' rc=0 ca=()
   check_docker
   is_running webserver || die "The server isn't running. Start it with ./moodle up first."
   [ -n "$user" ] || user="$(seed_main_user)"
@@ -822,24 +848,19 @@ cmd_api_check() {
   say "Site info for $user over HTTPS, as the apps ask it"
   token="$(php_cli /opt/tdmoodle/token.php --username="$user" 2>/dev/null)" ||
     die "No token for $user. Name a seed user: ./moodle api-check <username>"
-  names="$(php_cli /opt/tdmoodle/app-api.php --names)"
-  # The token goes in the POST body, as the apps send it, not in the URL.
-  info="$(curl -sS --max-time 30 --resolve "$HOST:$PORT:$CONNECT_IP" \
-    --data-urlencode "wstoken=$token" -d wsfunction=core_webservice_get_site_info \
-    -d moodlewsrestformat=json "$WWWROOT/webservice/rest/server.php")" || die "The site info request failed."
-  case "$info" in *'"exception"'*) die "Site info refused: $(printf '%s' "$info" | head -c 300)" ;; esac
-  for name in $names; do
-    case "$info" in
-      *"\"name\":\"$name\""*) ;;
-      *) missing="$missing $name" ;;
-    esac
-  done
-  if [ -n "$missing" ]; then
-    echo "FAIL site info for $user doesn't list:$missing"
-    rc=1
-  else
-    echo "PASS site info for $user lists all $(printf '%s\n' $names | grep -c .) functions"
+  if [ "$CERT_MODE" = local ]; then ca=(--cacert "$LOCAL_CA"); fi
+  # The token goes to curl on stdin, so it never shows in the process list, and in the POST
+  # body, as the apps send it, not in the URL. The answer holds the user's private access key:
+  # it goes to app-api.php, which prints names and error codes only.
+  response="$(printf '%s' "$token" | curl -sS --max-time 30 "${ca[@]+"${ca[@]}"}" --resolve "$HOST:$PORT:$CONNECT_IP" \
+    --data-urlencode "wstoken@-" -d wsfunction=core_webservice_get_site_info -d moodlewsrestformat=json \
+    -w "$nl%{http_code}" "$WWWROOT/webservice/rest/server.php")" || die "The site info request failed (see above)."
+  code="${response##*"$nl"}"
+  if [ "$code" != 200 ]; then
+    echo "FAIL site info for $user: HTTP $code"
+    return 1
   fi
+  printf '%s' "${response%"$nl"*}" | php_cli /opt/tdmoodle/app-api.php --site-info="$user" || rc=1
   return "$rc"
 }
 
@@ -972,6 +993,9 @@ pick_android_serial() {
       die "Pick a device with --serial <serial> (or ANDROID_SERIAL). Connected: $(printf '%s' "$devices" | tr '\n' ' ')"
     fi
   fi
+  local state
+  state="$("$adb" -s "$serial" get-state 2>/dev/null || true)"
+  [ "$state" = device ] || die "$serial is ${state:-not connected}, not ready (see adb devices)."
   printf '%s\n' "$serial"
 }
 
@@ -1061,8 +1085,8 @@ cmd_trust() {
   while [ $# -gt 0 ]; do
     case "$1" in
       --apply) apply=1 ;;
-      --serial) [ $# -ge 2 ] || die "--serial needs a value"; serial="$2"; shift ;;
-      --serial=*) serial="${1#--serial=}" ;;
+      --serial) [ -n "${2:-}" ] || die "--serial needs a serial"; serial="$2"; shift ;;
+      --serial=*) serial="${1#--serial=}"; [ -n "$serial" ] || die "--serial= needs a serial" ;;
       macos|linux|wsl|android|ios) target="$1" ;;
       *) die "Usage: ./moodle trust [macos|linux|android|ios] [--apply] [--serial <serial>]" ;;
     esac
