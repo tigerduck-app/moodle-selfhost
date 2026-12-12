@@ -54,7 +54,7 @@ final class contents extends area {
         $urls = [
             'url-utf8' => ['https://example.com/路徑?q=測試', 'URL with UTF-8 中文網址'],
             'url-http' => ['http://example.com', 'Plain http URL'],
-            'url-ftp' => ['ftp://example.com/file', 'FTP URL (dropped)'],
+            'url-ftp' => ['ftp://example.com/file', 'FTP URL (Moodle keeps it; the apps drop it)'],
             'url-mailto' => ['mailto:x@example.com', 'mailto URL (dropped)'],
             'url-js' => ['javascript:alert(1)', 'javascript URL (dropped)'],
             'url-youtube' => ['https://www.youtube.com/watch?v=dQw4w9WgXcQ', 'YouTube video'],

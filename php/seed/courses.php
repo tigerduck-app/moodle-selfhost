@@ -11,7 +11,7 @@ final class courses extends area {
         global $CFG;
         require_once($CFG->dirroot . '/group/lib.php');
         $this->categories();
-        foreach ($this->definitions() as $key => $def) {
+        foreach (self::definitions($this->s->cur, $this->s->now) as $key => $def) {
             $this->create($key, $def);
         }
         $this->groups();
@@ -51,38 +51,58 @@ final class courses extends area {
         return $this->s->categories[$key] = $id;
     }
 
-    /** The previous fall or spring term (retaken course) and the latest summer term. */
-    private function prev_regular(): string {
-        foreach ($this->s->prev as $code) {
+    /** The three terms before $cur, newest first (1151: 114H, 1142, 1141). */
+    private static function previous(string $cur): array {
+        $prev = [term::prev($cur)];
+        $prev[] = term::prev($prev[0]);
+        $prev[] = term::prev($prev[1]);
+        return $prev;
+    }
+
+    /** The previous fall or spring term (retaken course). */
+    private static function prev_regular(string $cur): string {
+        foreach (self::previous($cur) as $code) {
             if ($code[3] !== 'H') {
                 return $code;
             }
         }
-        return $this->s->prev[0];
+        return self::previous($cur)[0];
     }
 
-    private function summer(): string {
-        foreach (array_merge([$this->s->cur], $this->s->prev) as $code) {
+    /** The latest summer term, this one included. */
+    private static function summer(string $cur): string {
+        foreach (array_merge([$cur], self::previous($cur)) as $code) {
             if ($code[3] === 'H') {
                 return $code;
             }
         }
-        return $this->s->prev[0];
+        return self::previous($cur)[0];
+    }
+
+    /**
+     * Every course's shortname and idnumber for a seed of term $cur (the volume courses too),
+     * for the preflight check before anything is removed.
+     *
+     * @return array[] [shortname, idnumber] pairs
+     */
+    public static function identities(string $cur, bool $volume): array {
+        $pairs = array_map(fn($def) => [$def['shortname'], $def['idnumber']], array_values(self::definitions($cur, 0)));
+        return $volume ? array_merge($pairs, volume::identities($cur)) : $pairs;
     }
 
     /**
      * Key => course. 'members' maps user key => role shortname, a list of roles, or an array with
-     * 'roles', 'status', 'timestart', 'timeend'.
+     * 'roles', 'status', 'timestart', 'timeend'. $now is the seed time (dates are relative to it).
      */
-    private function definitions(): array {
-        $cur = $this->s->cur;
+    private static function definitions(string $cur, int $now): array {
         $l = term::label($cur);
         $teacher = ['teacher' => 'editingteacher'];
         $student = ['main' => 'student'] + $teacher;
-        $regular = $this->prev_regular();
-        $summer = $this->summer();
-        $past = $this->s->prev[2];
-        $next = $this->s->next;
+        $regular = self::prev_regular($cur);
+        $summer = self::summer($cur);
+        $past = self::previous($cur)[2];
+        $next = term::next($cur);
+        $days = fn(int $n) => $now + $n * DAYSECS;
         $defs = [
             'DS' => [
                 'idnumber' => "{$cur}CS3005301", 'shortname' => 'CS3005301',
@@ -173,7 +193,7 @@ final class courses extends area {
                 'members' => $student],
             'NEXT-LATER' => ['category' => $next, 'term' => $next, 'idnumber' => "{$next}CS4001301",
                 'shortname' => "CS4001301-$next", 'fullname' => term::label($next) . ' CS4001301 作業系統 Operating Systems',
-                'members' => ['main' => ['roles' => ['student'], 'timestart' => $this->s->days(30)]] + $teacher],
+                'members' => ['main' => ['roles' => ['student'], 'timestart' => $days(30)]] + $teacher],
             'NEXT' => ['category' => $next, 'term' => $next, 'idnumber' => "{$next}CS4002301",
                 'shortname' => "CS4002301-$next",
                 'fullname' => term::label($next) . ' CS4002301 計算機網路 Computer Networks', 'members' => $student],
@@ -182,8 +202,8 @@ final class courses extends area {
                 'fullname' => "{$l} CS3009901 隱藏課程 Hidden course", 'visible' => 0, 'members' => $student],
             'L-ENDED' => ['category' => 'lifecycle', 'idnumber' => "{$cur}CS3009902", 'shortname' => 'CS3009902',
                 'fullname' => "{$l} CS3009902 選課已結束 Enrolment ended",
-                'members' => ['main' => ['roles' => ['student'], 'timestart' => $this->s->days(-60),
-                    'timeend' => $this->s->days(-1)]] + $teacher],
+                'members' => ['main' => ['roles' => ['student'], 'timestart' => $days(-60),
+                    'timeend' => $days(-1)]] + $teacher],
             'L-SUSPENDED' => ['category' => 'lifecycle', 'idnumber' => "{$cur}CS3009903", 'shortname' => 'CS3009903',
                 'fullname' => "{$l} CS3009903 停修 Suspended enrolment",
                 'members' => ['main' => ['roles' => ['student'], 'status' => ENROL_USER_SUSPENDED]] + $teacher],

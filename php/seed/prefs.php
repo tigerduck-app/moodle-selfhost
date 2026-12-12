@@ -17,9 +17,8 @@ final class prefs extends area {
         $DB->set_field('user', 'emailstop', 1, ['id' => $this->s->user('disabled')->id]);
         $previous = get_config('message', self::LOCKED);
         if ((string) $previous !== '1') {
+            $this->s->changed_config('message', self::LOCKED, '1', $previous === false ? null : (string) $previous);
             set_config(self::LOCKED, 1, 'message');
-            $this->s->created['config'][] = ['plugin' => 'message', 'name' => self::LOCKED, 'value' => '1',
-                'previous' => $previous === false ? null : (string) $previous];
             $was = $previous === false ? 'unset' : "'$previous'";
         } else {
             $was = "already on; the seed leaves it as it finds it";

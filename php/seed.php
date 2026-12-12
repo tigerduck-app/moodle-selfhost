@@ -6,16 +6,18 @@
 // removes everything an earlier seed made, so dates stay relative to now.
 //
 //   php /opt/tdmoodle/seed.php [--me=<student ID>] [--term=<code>] [--volume] [--check]
-//                              [--check-only] [--list] [--remove] < password
+//                              [--check-only] [--list] [--remove] [--by-markers] < password
 //
-// What a seed made is recorded in its saved state (config_plugins, plugin "tdseed"), and
-// removed by those ids, only while they still carry the seed's markers (php/seed/cleanup.php):
-//   - courses and categories under the category with idnumber "tdseed";
+// What a seed made is recorded in its saved state (config_plugins, plugin "tdseed"), saved after
+// each object it makes. A re-seed or --remove deletes recorded ids only while they still carry
+// the seed's markers (php/seed/cleanup.php):
+//   - categories whose idnumber starts with "tdseed", and the courses in them;
 //   - users whose email ends in "@seed.tigerduck.test";
-//   - site and user calendar events whose uuid is "tdseed", and the assignments' extension events;
-//   - draft files whose author is "TigerDuck seed" (left by an interrupted seed);
-//   - the config_plugins rows of plugin "tdseed" (the record, and ids for --check);
 //   - the site setting it changed (the email lock), put back to its earlier value.
+// Some leftovers are found by marker alone: calendar events whose uuid is "tdseed", the
+// assignments' extension events, draft files whose author is "TigerDuck seed", main's interest
+// tags, and the config_plugins rows of plugin "tdseed". Without a record, --by-markers removes
+// everything that carries the markers (it lists them first); without the flag it only lists them.
 // The custom roles (auditor_student, tdseed_visitor) and the profile fields (tdseed_*) are
 // made once and kept, so a re-seed reuses them.
 
@@ -45,7 +47,7 @@ foreach (['lib', 'cleanup', 'seeder', 'users', 'courses', 'assignments', 'forums
 }
 
 $usage = "Usage: ./moodle seed [--me=<student ID>] [--term=<code>] [--volume] [--check] [--check-only]
-                    [--list] [--remove]
+                    [--list] [--remove] [--by-markers]
 
   --me=<ID>      Make the main student with this student ID (default B11307001).
   --term=<code>  The current term, e.g. 1151, 1152 or 115H (default: from today in Taipei).
@@ -56,11 +58,14 @@ $usage = "Usage: ./moodle seed [--me=<student ID>] [--term=<code>] [--volume] [-
   --check-only   Only run the check, on the existing seed.
   --list         Print the seeded users and courses.
   --remove       Remove the seed and stop.
+  --by-markers   Remove by the seed's markers alone (every course under the category tdseed,
+                 every user with an @seed.tigerduck.test email), listing them first: needed when
+                 there's no record of what the seed made (a seed from before the record).
 ";
 
 [$options, $unrecognized] = cli_get_params(
     ['me' => '', 'term' => '', 'volume' => false, 'check' => false, 'check-only' => false,
-        'list' => false, 'remove' => false, 'main-user' => false, 'help' => false],
+        'list' => false, 'remove' => false, 'by-markers' => false, 'main-user' => false, 'help' => false],
     ['h' => 'help']
 );
 if ($unrecognized) {
@@ -104,51 +109,55 @@ if ($me !== '' && !preg_match('/^[A-Za-z0-9]{4,20}$/', $me)) {
     cli_error("--me must be a student ID such as B11307001 (4-20 letters and digits), not '$me'.");
 }
 
-// Everything that can fail is checked before anything is removed.
+// The password is read first; the names the seed will take are checked, under the lock, before
+// anything is removed (cleanup.php, preflight).
 $password = '';
 if (!$options['remove']) {
     $password = trim((string) fgets(STDIN));
     if (strlen($password) < 8) {
         cli_error('Pass the seed users\' password on stdin (./moodle seed does).');
     }
-    $names = tdseed\users::usernames($me, (bool) $options['volume']);
-    $twice = array_unique(array_diff_assoc($names, array_unique($names)));
-    if ($twice) {
-        cli_error("--me=$me makes the username " . implode(', ', $twice) . ', which the seed already gives another '
-            . 'user (docs/seed.md); pick another ID.');
-    }
-    [$in, $params] = $DB->get_in_or_equal($names);
-    $taken = $DB->get_records_select('user', "deleted = 0 AND mnethostid = ? AND username $in",
-        array_merge([$CFG->mnet_localhost_id], $params), 'username', 'id, username');
-    $ours = tdseed\cleanup::user_ids();
-    foreach ($taken as $user) {
-        if (!in_array($user->id, $ours)) {
-            cli_error("A user named {$user->username} exists and isn't from the seed, so the seed won't replace it; "
-                . 'pick another --me.');
-        }
-    }
 }
 
-// One seed at a time: the lock covers removing the earlier seed and making the new one.
+// One seed at a time: the lock covers checking, removing the earlier seed, making the new one
+// and saving its record. It's released before the --check process starts.
 $lock = \core\lock\lock_config::get_lock_factory('tdseed')->get_lock('seed', 10);
 if (!$lock) {
     cli_error('Another ./moodle seed is running; try again when it ends.');
 }
 
 $start = microtime(true);
+$stop = '';
 try {
-    $removed = tdseed\cleanup::remove();
-    if ($removed) {
-        printf("Removed the earlier seed: %s (%.1f s)\n", $removed, microtime(true) - $start);
+    $bymarkers = (bool) $options['by-markers'];
+    $plan = tdseed\cleanup::plan($bymarkers);
+    if (tdseed\cleanup::needs_flag($plan, $bymarkers)) {
+        tdseed\cleanup::announce($plan, false);
+        $stop = 'Nothing removed. These carry the seed\'s markers but no record says the seed made them; add '
+            . '--by-markers to remove them all (with ./moodle seed or ./moodle seed --remove), or remove them yourself.';
+    } else if (!$options['remove']) {
+        $stop = tdseed\preflight::check($plan, $me, $term, (bool) $options['volume']);
     }
-    if (!$options['remove']) {
-        echo 'Seeding term ' . tdseed\term::label($term) . ($options['volume'] ? ' with volume data' : '') . "\n";
-        $seedstart = microtime(true);
-        $seed = new tdseed\seeder($password, time(), $me, $term, (bool) $options['volume']);
-        $seed->run();
+    if ($stop === '') {
+        if ($plan['mode'] === 'markers' && $bymarkers) {
+            tdseed\cleanup::announce($plan, true);
+        }
+        $removed = tdseed\cleanup::remove($plan);
+        if ($removed) {
+            printf("Removed the earlier seed: %s (%.1f s)\n", $removed, microtime(true) - $start);
+        }
+        if (!$options['remove']) {
+            echo 'Seeding term ' . tdseed\term::label($term) . ($options['volume'] ? ' with volume data' : '') . "\n";
+            $seedstart = microtime(true);
+            $seed = new tdseed\seeder($password, time(), $me, $term, (bool) $options['volume']);
+            $seed->run();
+        }
     }
 } finally {
     $lock->release();
+}
+if ($stop !== '') {
+    cli_error($stop);
 }
 if ($options['remove']) {
     exit(0);

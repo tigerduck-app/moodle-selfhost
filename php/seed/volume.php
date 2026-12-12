@@ -30,15 +30,8 @@ final class volume extends area {
 
     /** @return \stdClass[] the volume courses, main enrolled as a student in each */
     private function courses(): array {
-        $terms = [$this->s->cur, $this->s->next];
-        $code = $this->s->cur;
-        for ($i = 0; $i < 6; $i++) {
-            $terms[] = $code = term::prev($code);
-        }
         $courses = [];
-        for ($i = 1; $i <= self::COURSES; $i++) {
-            $term = $terms[$i % count($terms)];
-            $number = sprintf('VL%07d', 1000000 + $i);
+        foreach (self::plan($this->s->cur) as $i => [$term, $number]) {
             $course = $this->s->gen->create_course([
                 'category' => $this->s->categories['volume'],
                 'idnumber' => $term . $number,
@@ -56,6 +49,25 @@ final class volume extends area {
             $courses[] = $course;
         }
         return $courses;
+    }
+
+    /** @return array[] course number => [term, number]: 100 courses over this term, the next and 6 before */
+    private static function plan(string $cur): array {
+        $terms = [$cur, term::next($cur)];
+        $code = $cur;
+        for ($i = 0; $i < 6; $i++) {
+            $terms[] = $code = term::prev($code);
+        }
+        $plan = [];
+        for ($i = 1; $i <= self::COURSES; $i++) {
+            $plan[$i] = [$terms[$i % count($terms)], sprintf('VL%07d', 1000000 + $i)];
+        }
+        return $plan;
+    }
+
+    /** @return array[] [shortname, idnumber] of every volume course, for the seed's preflight */
+    public static function identities(string $cur): array {
+        return array_values(array_map(fn($p) => ["{$p[1]}-{$p[0]}", $p[0] . $p[1]], self::plan($cur)));
     }
 
     private function assignments(array $courses): int {

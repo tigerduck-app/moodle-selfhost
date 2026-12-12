@@ -42,6 +42,8 @@ final class seeder {
      *      'user' ids, and 'config' (site settings it changed, with their earlier values)
      */
     public array $created = ['category' => [], 'course' => [], 'user' => [], 'config' => []];
+    /** Set once run() has saved its final record: the shutdown save then does nothing. */
+    private bool $complete = false;
 
     public function __construct(
         public string $password,
@@ -75,20 +77,39 @@ final class seeder {
         if ($this->volume) {
             $areas[] = new volume($this);
         }
-        // Whatever happens, what was made so far is recorded, so the next cleanup finds it.
-        \core_shutdown_manager::register_function([$this, 'save_state']);
-        foreach ($areas as $area) {
-            $start = microtime(true);
-            $summary = $area->seed();
-            printf("  %-12s %s (%.1f s)\n", $area->name(), $summary, microtime(true) - $start);
+        // Each made() saves the record at once, so an exception or a fatal error loses nothing,
+        // and a killed process (SIGKILL, a stopped container) at most the object being made.
+        // run() is called under the seed lock, so its final save is too. The shutdown save is
+        // for fatal errors only (they skip the finally below); it does nothing after a full run.
+        \core_shutdown_manager::register_function(function () {
+            if (!$this->complete) {
+                $this->save_state();
+            }
+        });
+        try {
+            foreach ($areas as $area) {
+                $start = microtime(true);
+                $summary = $area->seed();
+                printf("  %-12s %s (%.1f s)\n", $area->name(), $summary, microtime(true) - $start);
+                $this->save_state();
+            }
+            files::clear_drafts();
+        } finally {
             $this->save_state();
+            $this->complete = true;
         }
-        files::clear_drafts();
     }
 
-    /** Records something the seed made (a 'category', 'course' or 'user' id), for the cleanup. */
+    /** Records something the seed made (a 'category', 'course' or 'user' id) and saves the record. */
     public function made(string $kind, int $id): void {
         $this->created[$kind][] = $id;
+        $this->save_state();
+    }
+
+    /** Records a site setting the seed changed, with its earlier value (null: unset), and saves. */
+    public function changed_config(string $plugin, string $name, string $value, ?string $previous): void {
+        $this->created['config'][] = ['plugin' => $plugin, 'name' => $name, 'value' => $value, 'previous' => $previous];
+        $this->save_state();
     }
 
     /** Seconds from the seed time. */

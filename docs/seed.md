@@ -20,32 +20,53 @@ apps' Moodle parsing, and its name says which case it is.
 | `--check` | After seeding, call the web service functions the apps use, as the main student, and print one PASS or FAIL line per expectation. Exits 1 on any FAIL. |
 | `--check-only` | Only the check, on the existing seed. It needs a seed under 3 days old (below). |
 | `--list`, `--remove` | Print the seed; remove it. |
+| `--by-markers` | With `./moodle seed` or `--remove`: remove by the seed's markers alone (below). Needed when there's no record of what the seed made. |
 
 All dates are relative to the moment you seed, so re-seed to refresh them ("due in 1 hour" is only
 true for an hour). Re-seeding removes the earlier seed first.
 
-Before it removes anything, a seed checks what could make it fail: the password on stdin, and
-every username it will make. `--me` may not give a username the seed uses for another user (for
-example `--me=B11307002`, the name-then-ID fixture), nor one that belongs to a user the seed
-didn't make. One seed runs at a time: a Moodle lock (`tdseed`) covers removing the earlier seed
-and making the new one, and `--remove` takes it too; a second `./moodle seed` waits 10 seconds,
-then gives up.
+Before it removes anything, a seed checks the names it will take: the password on stdin is
+there, every username it will make is free (`--me` may not give a username the seed uses for
+another user, for example `--me=B11307002`, the name-then-ID fixture, nor one of a user the
+seed didn't make), and so is every course shortname and idnumber, volume courses included (a
+seed course you moved out of the seed categories stops it, for example). Other failures, such
+as a Moodle error while seeding, come after the earlier seed is gone: fix the cause and seed
+again.
+
+One seed runs at a time: a Moodle lock (`tdseed`) covers those checks, removing the earlier
+seed, making the new one and saving its final record; `--remove` takes it too. A second
+`./moodle seed` waits 10 seconds, then gives up. With `--check`, the check runs after the lock
+is released.
 
 ### What a re-seed or `--remove` removes
 
 The seed records what it makes in its saved state (`config_plugins`, plugin `tdseed`): the ids of
 its categories, courses and users, and the site setting it changed with its earlier value. It
-saves the record after each area and when the process ends, so an interrupted seed is recorded
-too. Removing deletes only recorded ids that still carry the seed's markers: categories whose
+saves the record right after it makes each of those, and again after each area. So a seed that
+stops on an error, PHP's or Moodle's, leaves a complete record; a killed process (`kill -9`, a
+stopped container) may miss the one object it was making, which the next seed's checks then
+name (remove it with `--remove --by-markers`).
+
+Removing deletes only recorded ids that still carry the seed's markers: categories whose
 idnumber starts with `tdseed`, courses in those categories, users with an
 `@seed.tigerduck.test` email. So a course you add to a seed category, or a user you give a seed
 email, stays. A seed category that isn't empty afterwards is kept, with a warning, and the next
-seed reuses it. With no record (a seed from before 2026-12-13), it falls back to the markers
-alone and first lists what it removes.
+seed reuses it. Empty means none of what deleting a category takes with it: courses,
+subcategories, cohorts, content bank items, question categories, role assignments, category
+events. Users Moodle refuses to delete (a site admin, the guest) are kept and named.
 
-It also removes: the assignments' extension events (user events, course 0, which deleting a
-course leaves behind), notifications to the seed users, main's interest tags when nothing else
-uses them, draft files whose author is `TigerDuck seed`, and the record. Custom roles
+**Without a record** (a seed from before 2026-12-13, or a lost record), the seed lists what
+carries its markers and stops; nothing is removed. Add `--by-markers` (to `./moodle seed` or
+`./moodle seed --remove`) to remove it: the category tree `tdseed`, the courses in it whose
+shortname the seed uses (for the recorded term and every term category, volume included),
+and every user with an `@seed.tigerduck.test` email. A course someone added to a seed category
+stays, with its category. An old seed's email lock, which it didn't record, goes back to
+Moodle's default `0` if it's still `1`. `--by-markers` with a record removes by markers too.
+
+It also removes, by marker rather than by id: the assignments' extension events (user events,
+course 0, which deleting a course leaves behind), notifications to the seed users it deleted,
+main's interest tags when nothing else uses them, draft files whose author is `TigerDuck seed`,
+calendar events whose uuid is `tdseed`, and the record. Custom roles
 (`auditor_student`, `tdseed_visitor`) and the profile fields (`tdseed_*`) stay for reuse.
 
 ## Signing in
@@ -180,7 +201,7 @@ All seed posts are marked as mailed, so `./moodle cron` sends no forum mail for 
 Section 0: `Syllabus 課程大綱.pdf`. Section 1 (`Week &amp; Review`): pdf, pptx, xlsx, docx, zip, 7z,
 csv, md, txt. Section 2: mp4, mov, mp3, heic, svg, html, no extension, `.xyz`, a resource with two
 files, one whose file was removed, an HTML/emoji/long name. Section 3: a folder of 30 files with
-`/week1/notes.pdf` and `/week2/notes.pdf`, an empty folder, URLs (UTF-8 path, http, ftp, mailto,
+`/week1/notes.pdf` and `/week2/notes.pdf`, an empty folder, URLs (UTF-8 path, http, ftp (named "Moodle keeps it; the apps drop it"), mailto,
 javascript, YouTube, 600 characters). Section 4: only label, page, book, quiz (one question, opens
 in 1 day, closes in 8), choice, glossary. Section 5: hidden, with a file. Section 6: a
 date-restricted file, a hidden file, a visible file and a label. Section 7: a 255-character name

@@ -740,9 +740,9 @@ cmd_seed() {
       --list) args+=("$arg"); what="Listing the seed" ;;
       --remove) args+=("$arg"); what="Removing the seed" ;;
       --check-only) args+=("$arg"); what="Checking the seed as the main student" ;;
-      --volume|--check) args+=("$arg") ;;
+      --volume|--check|--by-markers) args+=("$arg") ;;
       --me=*|--term=*) args+=("$arg") ;;
-      *) die "Usage: ./moodle seed [--me=<student ID>] [--term=<code>] [--volume] [--check] [--check-only] [--list] [--remove]" ;;
+      *) die "Usage: ./moodle seed [--me=<student ID>] [--term=<code>] [--volume] [--check] [--check-only] [--list] [--remove] [--by-markers]" ;;
     esac
   done
   ensure_password "$SEED_PASS_FILE" "seed users'"
@@ -1148,7 +1148,8 @@ Commands
                      sets the current term (e.g. 1152); --volume adds the heavy data;
                      --check then checks it through the apps' web service calls
                      (--check-only checks the existing seed); --list prints the seeded
-                     users and courses; --remove deletes them.
+                     users and courses; --remove deletes them. --by-markers removes by the
+                     seed's markers when there's no record of what it made.
   app android        Point a debug build of the Android app at this server as a seed user:
                      --user <username> (default: the seed's main student), --serial <serial>, --fdroid
                      (the F-Droid build), --without=<functions> (a token whose site info leaves
