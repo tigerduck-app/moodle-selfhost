@@ -1,105 +1,203 @@
 # moodle-selfhost
 
-A local Moodle test server for TigerDuck, set to the same version as NTUST's Moodle
-(<https://moodle2.ntust.edu.tw>). We're students, not admins or testers on the school's
-Moodle, so we can't create courses, users or test data there. A local server lets us test
-the apps against a Moodle we control.
+A local Moodle for testing TigerDuck (Android, iOS and the backend) against the same
+Moodle version NTUST runs. One command sets it up and starts it in Docker, served over
+HTTPS so the Moodle app login flow and auto-login work as they do on NTUST's site.
 
-Nothing is installed yet. See [handoff.md](handoff.md) for the plan.
+We're students on NTUST Moodle (<https://moodle2.ntust.edu.tw>), not admins, so we can't
+create courses, users or test data there. Here we can.
+
+> Development only. Don't put this on the internet. See [Security](#security).
 
 ## NTUST Moodle version
 
-Checked on **2026-12-13**:
+| | NTUST, checked 2026-12-13 | This server |
+|---|---|---|
+| `release` | 4.5.15+ (Build: 20261030) | the same |
+| `version` | `2024100715.02` | the same |
+| Branch | `MOODLE_405_STABLE` | commit `c0690bbc` ("weekly release 4.5.15+") |
+| Login | SSO (`auth_oidc`), `typeoflogin=3` | Moodle's own login form, `typeoflogin=3` |
 
-| Field | Value |
-|---|---|
-| `release` | **4.5.15+ (Build: 20261030)** |
-| `version` | `2024100715.02` |
-| Git branch | `MOODLE_405_STABLE` |
-| Newest 4.5 release | 4.5.17 (Build: 20261207). NTUST is about one month behind. |
-| 4.5 support | LTS. General support ended 6 Oct 2025; security fixes until **4 Oct 2027**. |
+The pinned commits are in [`versions.env`](versions.env).
+[docs/ntust-version.md](docs/ntust-version.md) has how the version was read, how to check it
+again (NTUST usually upgrades during school breaks), and how to follow an upgrade here.
 
-How to read `2024100715.02`: `20241007` is the 4.5 branch date, `15` is the 15th 4.5 update
-(4.5.15), and `.02` is the second weekly build after it. The `+` in the release name means
-a weekly build.
+## Prerequisites
 
-Updates within 4.5 only fix bugs and security problems. Web service APIs don't change
-between them. A move to 5.x would change things, so check the version again after each
-school break, when NTUST usually upgrades.
+- Docker with Compose v2: Docker Desktop on macOS or Windows, Docker Engine on Linux.
+  On Windows, use WSL2 and clone the repo inside the WSL file system (not `/mnt/c`).
+- git, bash and curl. macOS's bash 3.2 is fine.
+- About 4 GB of disk: the Moodle PHP image is about 2.5 GB, PostgreSQL 0.7 GB, the Moodle
+  source 0.45 GB, plus small images for Caddy, Mailpit and OpenSSL.
+- Free TCP port 8443 on 127.0.0.1 (change it in `moodle.env`).
 
-### Other public facts about NTUST Moodle
+Nothing gets installed on your machine: OpenSSL and certbot run in throwaway containers.
 
-These come from `tool_mobile_get_public_config`, which needs no login (see below), and
-from the login page redirect:
-
-- Login is **SSO only**, using the OpenID Connect plugin (`auth_oidc`) with the school's
-  SSO server `ssoam2.ntust.edu.tw`.
-- `typeoflogin = 3`: the Moodle app logs in through an embedded browser, using
-  `/admin/tool/mobile/launch.php`, which hands back `moodlemobile://token=…`.
-- `enablewebservices = 1` and `enablemobilewebservice = 1`.
-- The theme is `moove`. The web server is nginx.
-- The apps handle `mod_turnitintooltwo` notifications, so the site probably has the
-  Turnitin plugin.
-
-## How to check the version
-
-### A. Browser only (major version)
-
-Log in through the school's SSO. Then open the **"Moodle Docs for this page"** link in the
-footer, or **"More help"** in any **?** help popup. The URL looks like
-`https://docs.moodle.org/405/en/...`, where `405` = 4.5, `500` = 5.0 and `503` = 5.3.
-Admins can hide these links.
-
-### B. Exact version (needs a web service token)
-
-Moodle includes `release` and `version` in `core_webservice_get_site_info` **only for
-calls made with a web service token**. The no-login public config doesn't include them.
-NTUST uses SSO, so `login/token.php` with a password doesn't work. Get a token the way the
-Moodle app does:
-
-1. In Chrome, open DevTools (⌘⌥I) and go to the **Console** tab.
-2. In that same tab, go to:
-   ```
-   https://moodle2.ntust.edu.tw/admin/tool/mobile/launch.php?service=moodle_mobile_app&passport=12345&urlscheme=moodlemobile
-   ```
-3. Log in through SSO. Moodle then redirects to `moodlemobile://token=<base64>`, which the
-   browser can't open, so the console shows
-   `Failed to launch 'moodlemobile://token=…'`.
-   If the Moodle app is installed and Chrome asks to open it, click Cancel. Then read the
-   URL from Network → `launch.php` → `location` response header.
-4. Decode the token. It's `md5(wwwroot+passport):::TOKEN[:::PRIVATETOKEN]`, and you need the
-   middle part. Then call site info:
-   ```bash
-   TOKEN=$(printf '%s' 'PASTE_BASE64_HERE' | base64 -d | awk -F':::' '{print $2}')
-   curl -s -X POST https://moodle2.ntust.edu.tw/webservice/rest/server.php \
-     -d wstoken="$TOKEN" -d wsfunction=core_webservice_get_site_info -d moodlewsrestformat=json \
-     | python3 -c 'import json,sys; d=json.load(sys.stdin); print(d.get("release")); print(d.get("version")); print(d.get("exception") or "")'
-   ```
-   Read only the top-level fields. The response also has a `functions` list, and each
-   entry has its own `version`, so a plain `grep '"version"'` prints hundreds of lines.
-
-**The token gives full access to your school account.** Don't commit it, paste it into
-chats or issues, or put it in shell history. The third part, the private token, is even
-more sensitive: it can create auto-login sessions.
-
-### Public settings (no login)
+## Start
 
 ```bash
-curl -s -X POST -H 'Content-Type: application/json' \
-  'https://moodle2.ntust.edu.tw/lib/ajax/service-nologin.php?info=tool_mobile_get_public_config' \
-  --data '[{"index":0,"methodname":"tool_mobile_get_public_config","args":{}}]'
+git clone --recurse-submodules git@github.com:tigerduck-app/moodle-selfhost.git
+cd moodle-selfhost
+./moodle up
 ```
 
-This returns site name, login type, identity providers and whether web services are on.
-It doesn't return the version.
+The first run takes a few minutes. It:
 
-## Sources
+1. creates `moodle.env` from [`moodle.env.example`](moodle.env.example);
+2. fetches the `moodle-docker` submodule and Moodle at NTUST's commit (one commit deep);
+3. writes `moodle-src/config.php` (moodle-docker's template plus HTTPS settings);
+4. makes a local CA and an HTTPS certificate for `localhost`;
+5. starts PostgreSQL, Apache with PHP 8.3, Mailpit and a Caddy HTTPS proxy;
+6. installs Moodle with a random admin password, stored in `secrets/admin-password`;
+7. turns on the settings the apps need, as on NTUST (below).
 
-- [Installing Moodle (5.3 docs)](https://docs.moodle.org/503/en/Installing_Moodle)
-- [Moodle releases and support dates](https://moodledev.io/general/releases)
-- [Moodle 5.3 release notes](https://moodledev.io/general/releases/5.3)
-- [moodlehq/moodle-docker](https://github.com/moodlehq/moodle-docker)
-- [moodlehq/moodle-php-apache](https://github.com/moodlehq/moodle-php-apache)
-- Moodle 4.5 source: `admin/tool/mobile/launch.php`, `admin/tool/mobile/classes/api.php`,
-  `admin/tool/mobile/classes/external.php`, `webservice/externallib.php`
-  on [`MOODLE_405_STABLE`](https://github.com/moodle/moodle/tree/MOODLE_405_STABLE)
+Then open <https://localhost:8443> and log in as `admin` with the password from
+`secrets/admin-password`. Your browser warns about the certificate until you trust the
+local CA: run `./moodle trust` and follow the steps for your system.
+
+Later runs of `./moodle up` just start the containers. `./moodle status` shows the
+address, login, certificate and device setup at any time.
+
+### Settings applied after install
+
+| Setting | Value | Why |
+|---|---|---|
+| `enablewebservices` | 1 | as on NTUST |
+| `enablemobilewebservice` | 1 | as on NTUST; also enables the `moodle_mobile_app` service, the REST protocol and `webservice/rest:use` for users |
+| `tool_mobile` `typeoflogin` | 3 | as on NTUST: the app logs in through an embedded browser and `launch.php` |
+| `tool_mobile` `autologinmintimebetweenreq` | 60 | NTUST uses the default 360 s; shorter makes testing faster |
+| `timezone` | Asia/Taipei | as on NTUST |
+
+**Login differs from NTUST.** NTUST logs in through SSO (`auth_oidc` and the school's SSO
+server). This server uses Moodle's own login form, so the apps' SSO automation doesn't
+apply. App testing starts at the `launch.php` step: open
+`https://localhost:8443/admin/tool/mobile/launch.php?service=moodle_mobile_app&passport=<n>&urlscheme=moodlemobile`,
+log in with the form, and Moodle redirects to `moodlemobile://token=…` as on NTUST.
+
+Test with **non-admin users**: Moodle leaves the private token out of the `launch.php`
+redirect for site admins and refuses them auto-login keys. Create users as `admin` in
+Site administration > Users > Add a new user (test data seeding comes later, see
+[docs/roadmap.md](docs/roadmap.md)). `./moodle token <username>` prints a web service token
+for a user, for backend or `curl` testing.
+
+## HTTPS
+
+Moodle must run over HTTPS for the apps: `tool_mobile_get_autologin_key` throws
+`httpsrequired` otherwise, and `launch.php` sends the private token only over HTTPS. A
+Caddy proxy serves HTTPS on port 8443 and forwards to moodle-docker's Apache; Moodle runs
+with `$CFG->sslproxy = true`.
+
+Two certificate modes, set with `TDMOODLE_CERT_MODE` in `moodle.env`:
+
+- **`local`** (default): a CA made on your machine signs a certificate for `localhost`,
+  `127.0.0.1`, `::1`, `TDMOODLE_HOST` and any `TDMOODLE_CERT_EXTRA_NAMES`. Each device
+  trusts the CA once (`./moodle trust`). The CA survives certificate renewals and
+  `./moodle reset`. You can reuse an mkcert CA you already trust.
+- **`certbot`**: a real Let's Encrypt certificate for a domain you own, such as
+  `moodle.dev.example.com`, through a DNS-01 challenge. The DNS record can point at
+  `127.0.0.1` or your LAN IP, and phones trust it with no setup. Run
+  `./moodle cert certbot`.
+
+Details, DNS plugins, renewal and caveats: [docs/https.md](docs/https.md).
+
+## Devices
+
+The site address (wwwroot) must be exactly the address the device opens: Moodle redirects
+any other host name or port to it. The default `https://localhost:8443` works on:
+
+| Where | How |
+|---|---|
+| Browser on this machine | open <https://localhost:8443> |
+| iOS simulator | open <https://localhost:8443>: the simulator shares the Mac's network. Trust the CA: `./moodle trust ios --apply` |
+| Android emulator | `adb -s emulator-5554 reverse tcp:8443 tcp:8443`, then open <https://localhost:8443>. Trust the CA: `./moodle trust android` |
+| Android phone over USB | the same `adb reverse` with the phone's serial |
+| iPhone, or Android over Wi-Fi | needs the LAN: see [docs/devices.md](docs/devices.md) |
+
+Apps need two debug-only changes to use this server: a base-URL override (the NTUST
+address is hard-coded) and, on Android, a network security config that trusts user CAs in
+debug builds. See [docs/devices.md](docs/devices.md).
+
+## Commands
+
+| Command | What it does |
+|---|---|
+| `./moodle up` | Set up (first run) and start. Safe to run again. |
+| `./moodle down` | Stop and remove the containers. Data stays. |
+| `./moodle reset [--yes]` | Delete the containers, database and Moodle files. Asks first unless `--yes`. Code, settings, certificates and the admin password stay. |
+| `./moodle status` (or `info`) | Address, admin login, HTTPS mode and certificate, mail inbox, device setup. |
+| `./moodle logs [service]` | Follow the logs of `proxy`, `webserver`, `db` or `mailpit`. |
+| `./moodle shell` | Bash in the webserver container, in the Moodle folder. |
+| `./moodle cron` | Run Moodle's scheduled tasks once (notifications need this). |
+| `./moodle token <username>` | Print a `moodle_mobile_app` web service token for a user. |
+| `./moodle cert` | Show the HTTPS mode and certificate. |
+| `./moodle cert local [--force]` | Switch to the local CA; `--force` reissues the certificate. |
+| `./moodle cert certbot [--staging] [--dry-run] [--force] [--print]` | Get a Let's Encrypt certificate and switch to it. |
+| `./moodle cert renew [--force] [--dry-run]` | Renew the certificate of the current mode. |
+| `./moodle trust [macos\|linux\|android\|ios] [--apply] [--serial S]` | How to trust the local CA; `--apply` does it for an Android device or the booted iOS simulator. |
+| `./moodle compose <args>` | `docker compose` with this project's files, e.g. `./moodle compose ps`. |
+
+Caught email (password resets, notifications) shows up in Mailpit at
+<https://localhost:8443/_/mail/>.
+
+## Layout
+
+```
+moodle                  the CLI
+versions.env            pinned Moodle commit and image tags
+moodle.env.example      settings template; your copy is moodle.env (gitignored)
+compose/tdmoodle.yml    compose override: Caddy proxy, named volumes
+compose/Caddyfile       the HTTPS proxy
+lib/config-block.php    what ./moodle adds to moodle-docker's config template
+lib/local-cert.sh       makes the local CA and certificate (runs in an OpenSSL container)
+php/                    PHP CLI helpers run inside the webserver container
+moodle-docker/          moodlehq/moodle-docker, a git submodule (never edited)
+docs/                   HTTPS, devices, NTUST version, roadmap
+moodle-src/             Moodle source (gitignored, fetched by ./moodle up)
+certs/ secrets/ .state/ certificates, admin password, state (gitignored)
+```
+
+`./moodle` calls moodle-docker's own `bin/moodle-docker-compose` and adds
+`-f compose/tdmoodle.yml`, so the submodule stays untouched. Docker objects are named
+`tigerduck-moodle-*`: containers `tigerduck-moodle-{proxy,webserver,db,mailpit}-1`, volumes
+`tigerduck-moodle_dbdata` and `tigerduck-moodle_moodledata`.
+
+The source folder is `moodle-src/`, not `moodle/`, because the CLI is the file `moodle`.
+
+## Troubleshooting
+
+- **`port is already allocated`**: something else uses 8443. Set `TDMOODLE_HTTPS_PORT` in
+  `moodle.env`, then `./moodle up`.
+- **The browser redirects to another address, or loops**: you opened the site under a
+  different name or port than the site address. Use the address from `./moodle status`,
+  or change `TDMOODLE_HOST` / `TDMOODLE_HTTPS_PORT` and run `./moodle up` (it reissues the
+  certificate and purges Moodle's caches).
+- **Certificate warning**: trust the CA (`./moodle trust`). After changing
+  `TDMOODLE_HOST` or `TDMOODLE_CERT_EXTRA_NAMES`, `./moodle up` reissues the certificate
+  with the same CA. Android apps also need the debug network security config.
+- **`httpsrequired` or no private token**: you're not on the `https://` site address, or
+  the user is a site admin.
+- **`apprequired` from `tool_mobile_get_autologin_key`**: the request lacks a Moodle app
+  user agent (it must contain `MoodleMobile`).
+- **`autologinkeygenerationlockout`**: one key per user per 60 seconds.
+- **The install failed**: read `.state/install.log`. If it says the tables already exist,
+  run `./moodle reset` and `./moodle up`.
+- **`moodle-docker/` is empty**: you cloned without `--recurse-submodules`;
+  `./moodle up` fetches it, or run `git submodule update --init`.
+- **Logs**: `./moodle logs webserver` (Apache and PHP), `./moodle logs proxy` (Caddy).
+- **Start over**: `./moodle reset --yes && ./moodle up`.
+
+## Security
+
+- **Development only.** moodle-docker uses a well-known database password
+  (`moodle` / `m@0dl3ing`); the database isn't published to the host, but don't expose
+  this setup to networks you don't trust.
+- **Bound to 127.0.0.1 by default.** Only this machine can connect. If you set
+  `TDMOODLE_BIND=0.0.0.0` for a phone on Wi-Fi, set it back to `127.0.0.1` and run
+  `./moodle up` when you're done.
+- **The admin password** is random, in `secrets/admin-password` (gitignored, mode 600).
+- **The local CA key** (`certs/local/ca/rootCA-key.pem`) can sign certificates every
+  device that trusts the CA will accept. Keep it on your machine, never commit or share
+  it, and remove the CA from devices you stop testing with.
+- **Don't put NTUST data here**: no real tokens, users or responses from NTUST's Moodle.
+- Moodle 4.5 gets security fixes until 4 Oct 2027. This server stays on NTUST's build on
+  purpose, so it lacks fixes NTUST also lacks.
