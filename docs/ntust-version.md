@@ -34,7 +34,8 @@ from the login page redirect:
   Turnitin plugin.
 
 The local server matches the version and the web service settings. It doesn't have the
-SSO login, the `moove` theme or Turnitin (a commercial plugin).
+SSO login or Turnitin (a commercial plugin). It has the `moove` theme (4.5.2) and the
+`zh_tw` language pack as the default, as NTUST does.
 
 ## How the commit was found
 

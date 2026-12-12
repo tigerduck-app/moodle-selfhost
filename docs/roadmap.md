@@ -39,8 +39,9 @@ Keycloak in the compose override, install `auth_oidc` (the plugin NTUST uses) in
 
 ## Smaller items
 
-- A `moove` theme install, to match NTUST's pages if the apps parse HTML.
-- Language packs (`zh_tw`), if the apps depend on Moodle's language strings.
+- ~~A `moove` theme install~~ done: moove 4.5.2, pinned in `versions.env` (the in-app
+  browser hides Moodle's logout link with selectors written for NTUST's pages).
+- ~~Language packs (`zh_tw`)~~ done: `zh_tw` installed and the default, as on NTUST.
 - Recheck NTUST's version after each school break and follow upgrades
   ([ntust-version.md](ntust-version.md#following-an-ntust-upgrade)).
 - Turnitin (`mod_turnitintooltwo`) can't be reproduced (commercial), so its notification

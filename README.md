@@ -67,6 +67,11 @@ address, login, certificate and device setup at any time.
 | `tool_mobile` `typeoflogin` | 3 | as on NTUST: the app logs in through an embedded browser and `launch.php` |
 | `tool_mobile` `autologinmintimebetweenreq` | 60 | NTUST uses the default 360 s; shorter makes testing faster |
 | `timezone` | Asia/Taipei | as on NTUST |
+| `lang`, `autolang`, `langmenu` | zh_tw, 1, 1 | as on NTUST (its public config); the `zh_tw` pack comes from download.moodle.org. `TDMOODLE_LANGS` / `TDMOODLE_LANG` in `moodle.env` |
+| `theme` | moove | as on NTUST; moove 4.5.2 is fetched into `moodle-src/theme/moove` at the commit in `versions.env`. `TDMOODLE_THEME=boost` for Moodle's default |
+
+The language and theme rows are applied on every `./moodle up`, so a change in `moodle.env`
+takes effect at the next start.
 
 **Login differs from NTUST.** NTUST logs in through SSO (`auth_oidc` and the school's SSO
 server). This server uses Moodle's own login form, so the apps' SSO automation doesn't

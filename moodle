@@ -66,6 +66,9 @@ load_settings() {
   BIND="${TDMOODLE_BIND:-127.0.0.1}"
   CERT_MODE="${TDMOODLE_CERT_MODE:-local}"
   DEBUG="${TDMOODLE_DEBUG:-0}"
+  THEME="${TDMOODLE_THEME:-moove}"
+  LANGS="${TDMOODLE_LANGS-zh_tw}"
+  SITE_LANG="${TDMOODLE_LANG-zh_tw}"
 
   local host_re='^[a-z0-9]([a-z0-9.-]*[a-z0-9])?$'
   [[ $HOST =~ $host_re ]] || die "TDMOODLE_HOST '$HOST' must be a host name or an IPv4 address."
@@ -74,6 +77,10 @@ load_settings() {
   local ip_re='^[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+$'
   [[ $BIND =~ $ip_re ]] || die "TDMOODLE_BIND '$BIND' must be an IPv4 address such as 127.0.0.1 or 0.0.0.0."
   case "$DEBUG" in 0|1) ;; *) die "TDMOODLE_DEBUG must be 0 or 1." ;; esac
+  case "$THEME" in moove|boost|classic) ;; *) die "TDMOODLE_THEME must be moove, boost or classic." ;; esac
+  local langs_re='^([a-z][a-z_]*)?(,[a-z][a-z_]*)*$'
+  [[ $LANGS =~ $langs_re ]] || die "TDMOODLE_LANGS '$LANGS' must be language codes separated by commas, such as zh_tw."
+  [[ $SITE_LANG =~ ^[a-z][a-z_]*$ ]] || die "TDMOODLE_LANG '$SITE_LANG' must be a language code such as zh_tw or en."
 
   if [ "$PORT" = 443 ]; then
     WWWROOT="https://$HOST"
@@ -225,6 +232,40 @@ ensure_source() {
   if [ "$found" != "$MOODLE_VERSION" ]; then
     warn "moodle-src/version.php says $found, but versions.env expects $MOODLE_VERSION."
   fi
+}
+
+# The moove theme (NTUST's), in moodle-src/theme/moove at the commit in versions.env. Its
+# own checkout, which moodle-src's git ignores.
+ensure_theme_source() {
+  [ "$THEME" = moove ] || return 0
+  local dir="$SRC/theme/moove" head=""
+  if [ -d "$dir/.git" ]; then
+    head="$(git -C "$dir" rev-parse -q --verify HEAD 2>/dev/null || true)"
+  else
+    if [ -d "$dir" ] && [ -n "$(ls -A "$dir" 2>/dev/null)" ]; then
+      die "moodle-src/theme/moove exists but isn't a git checkout. Move it away and run ./moodle up again."
+    fi
+    mkdir -p "$dir"
+    git -C "$dir" -c init.defaultObjectFormat=sha1 init -q
+    git -C "$dir" remote add origin "$MOOVE_GIT_URL"
+  fi
+  if [ "$head" != "$MOOVE_SHA" ]; then
+    if [ -n "$head" ] && [ -n "$(git -C "$dir" status --porcelain --untracked-files=no)" ]; then
+      die "moodle-src/theme/moove has local changes, so it can't move to $MOOVE_SHA. Discard them first."
+    fi
+    say "Fetching the moove theme $MOOVE_RELEASE (commit ${MOOVE_SHA:0:12}, one commit deep)"
+    git -C "$dir" remote set-url origin "$MOOVE_GIT_URL"
+    git -C "$dir" fetch -q --depth 1 origin "$MOOVE_SHA"
+    git -C "$dir" -c advice.detachedHead=false checkout -q FETCH_HEAD
+  fi
+  local exclude="$SRC/.git/info/exclude"
+  grep -qx '/theme/moove/' "$exclude" 2>/dev/null || printf '%s\n' '/theme/moove/' >> "$exclude"
+}
+
+# Language packs, the default language and the theme, on every start (php/site-extras.php
+# does nothing for what's already in place).
+apply_site_extras() {
+  php_cli /opt/tdmoodle/site-extras.php --langs="$LANGS" --lang="$SITE_LANG" --theme="$THEME"
 }
 
 # Prints $version or $release from moodle-src/version.php.
@@ -563,6 +604,7 @@ cmd_up() {
   command -v curl >/dev/null 2>&1 || die "curl is not installed."
   ensure_submodule
   ensure_source
+  ensure_theme_source
   write_config
   ensure_cert
 
@@ -580,6 +622,7 @@ cmd_up() {
     install_site
     configure_site
   fi
+  apply_site_extras
   purge_caches_if_moved
   wait_for_https
   echo
