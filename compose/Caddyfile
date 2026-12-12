@@ -1,0 +1,22 @@
+# HTTPS reverse proxy in front of moodle-docker's Apache (service "webserver", port 80).
+#
+# ./moodle picks the certificate: TDMOODLE_TLS_CERT and TDMOODLE_TLS_KEY are paths under
+# /certs, which is the repo's certs/ folder mounted read-only.
+#
+# Moodle runs with $CFG->sslproxy = true, so it trusts that the outside is HTTPS. It still
+# compares the Host header (name and port) with its wwwroot, so the Host header must reach
+# Apache unchanged. Caddy's reverse_proxy does that by default, and it also sets
+# X-Forwarded-Proto, X-Forwarded-For and X-Forwarded-Host.
+
+{
+	# No admin API, no automatic certificates and no HTTP-to-HTTPS listener on port 80:
+	# ./moodle manages the certificate files, and only port 443 is published.
+	admin off
+	auto_https off
+}
+
+:443 {
+	tls {$TDMOODLE_TLS_CERT} {$TDMOODLE_TLS_KEY}
+
+	reverse_proxy webserver:80
+}

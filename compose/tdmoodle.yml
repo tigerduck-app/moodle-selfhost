@@ -1,0 +1,42 @@
+# Compose override for moodle-docker, added by ./moodle after moodle-docker's own files:
+#   moodle-docker/bin/moodle-docker-compose -f compose/tdmoodle.yml <command>
+# (moodle-docker-compose puts its arguments right after its own -f options, so this file
+# is loaded last, as a local.yml would be.)
+#
+# Relative paths would resolve against moodle-docker/, the folder of the first compose
+# file, so every host path here comes from TDMOODLE_ROOT, which ./moodle sets.
+
+services:
+  # HTTPS in front of moodle-docker's Apache. The only port published to the host.
+  proxy:
+    image: "${TDMOODLE_CADDY_IMAGE}"
+    depends_on:
+      - webserver
+    ports:
+      - "${TDMOODLE_BIND}:${TDMOODLE_HTTPS_PORT}:443"
+    environment:
+      TDMOODLE_TLS_CERT: "${TDMOODLE_TLS_CERT}"
+      TDMOODLE_TLS_KEY: "${TDMOODLE_TLS_KEY}"
+    volumes:
+      - "${TDMOODLE_ROOT}/compose/Caddyfile:/etc/caddy/Caddyfile:ro"
+      - "${TDMOODLE_ROOT}/certs:/certs:ro"
+
+  webserver:
+    environment:
+      # Read by the config.php that ./moodle writes.
+      TDMOODLE_WWWROOT: "${TDMOODLE_WWWROOT}"
+      TDMOODLE_DEBUG: "${TDMOODLE_DEBUG}"
+    volumes:
+      # A named volume, so ./moodle down keeps uploaded files.
+      - "moodledata:/var/www/moodledata"
+      # Helper PHP scripts (php/*.php), run with: php /opt/tdmoodle/<script>.php
+      - "${TDMOODLE_ROOT}/php:/opt/tdmoodle:ro"
+
+  db:
+    volumes:
+      # A named volume, so ./moodle down keeps the database.
+      - "dbdata:/var/lib/postgresql/data"
+
+volumes:
+  dbdata:
+  moodledata:
