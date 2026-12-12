@@ -1,0 +1,14 @@
+# Moodle source, fetched by ./moodle up at the commit in versions.env.
+/moodle-src/
+
+# Local settings, secrets and certificates. Never commit these.
+/moodle.env
+/secrets/
+/certs/
+/.state/
+
+# Editors and OS files.
+.DS_Store
+*.swp
+.idea/
+.vscode/
