@@ -58,7 +58,7 @@ $usage = "Usage: ./moodle seed [--me=<student ID>] [--term=<code>] [--volume] [-
 
 [$options, $unrecognized] = cli_get_params(
     ['me' => '', 'term' => '', 'volume' => false, 'check' => false, 'check-only' => false,
-        'list' => false, 'remove' => false, 'help' => false],
+        'list' => false, 'remove' => false, 'main-user' => false, 'help' => false],
     ['h' => 'help']
 );
 if ($unrecognized) {
@@ -75,6 +75,16 @@ raise_memory_limit(MEMORY_HUGE);
 \core\session\manager::set_user(get_admin());
 $CFG->noemailever = true; // Mailpit would catch them, but a seed sends nothing.
 
+if ($options['main-user']) {
+    // The main student's username, for ./moodle app android and api-check.
+    $state = tdseed\seeder::state();
+    $main = $state ? $DB->get_record('user', ['id' => $state['users']['main'] ?? 0, 'deleted' => 0]) : false;
+    if (!$main) {
+        cli_error('No seed yet. Run ./moodle seed.');
+    }
+    echo $main->username, "\n";
+    exit(0);
+}
 if ($options['list']) {
     tdseed\listing::print();
     exit(0);

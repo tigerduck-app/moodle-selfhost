@@ -10,11 +10,12 @@ apps branch on, and `./moodle seed --check` checks them through the apps' web se
 See [seed.md](seed.md), which also records what Moodle 4.5 really returns for each case.
 
 Left for later:
-- Compare the `functions` list of `core_webservice_get_site_info` with NTUST's (the check
-  only confirms the 21 functions the apps call are there). Don't commit NTUST's response: it
+- Compare the `functions` list of `core_webservice_get_site_info` with NTUST's: see
+  [app-api.md](app-api.md#keeping-this-up-to-date). Don't commit NTUST's response: it
   contains your user info.
-- A second service without one function (e.g. no `mod_forum_get_discussion_posts`) to test
-  the apps' feature gating.
+- ~~A second service without one function~~ done: `./moodle token <user> --without=<function>`
+  (devices.md) gives a token whose site info leaves those functions out, to test the apps'
+  feature gating.
 - Quiz attempts, calendar events and an `airnotifier`-only notification row: no shipped app
   code reads them today.
 
@@ -31,11 +32,19 @@ Left for later:
   container reaches a certbot domain on the LAN as is; `https://localhost:8443` needs the
   host's address and a matching certificate name.
 
-## 3. Optional: SSO with Keycloak
+## 3. SSO with Keycloak: not doing it
 
-To test the full login flow the apps automate on NTUST, run a local OIDC provider such as
-Keycloak in the compose override, install `auth_oidc` (the plugin NTUST uses) in
-`moodle-src/`, and point it at Keycloak. Not needed for web service testing.
+Decided 2026-12-13. The apps' SSO automation only works with NTUST's sign-in page
+(`ssoam2.ntust.edu.tw`: its form fields, and a check that the password goes to that host
+alone), so a local OIDC provider would never be used by them; it could only test Moodle's
+own web login through `auth_oidc`. Apps test from `launch.php` on, and the Android debug
+build takes the token pair directly ([devices.md](devices.md)).
+
+## 4. The API the apps use (done)
+
+[app-api.md](app-api.md) lists the 21 web service functions and 12 pages the apps and the
+backend use, with the files that call them, and `./moodle api-check` checks the site
+offers all of them.
 
 ## Smaller items
 
@@ -47,8 +56,10 @@ Keycloak in the compose override, install `auth_oidc` (the plugin NTUST uses) in
 - Turnitin (`mod_turnitintooltwo`) can't be reproduced (commercial), so its notification
   types won't appear locally.
 
-## Open questions
+## Answered questions
 
-- Which app first, Android or iOS? Is backend testing in scope now?
-- Which flows matter most: assignments, forums, grades, notifications, auto-login?
-- Certbot mode is untested against a real domain; does anyone have one to try it with?
+- Android first (#915); iOS follows (tigerduck-app#1148). Backend testing works by pointing
+  its `moodle_base_url` here (devices.md).
+- The seed covers assignments, forums, materials, grades, members and notification
+  preferences, the flows the apps have ([seed.md](seed.md)).
+- Certbot mode was tried with a real Cloudflare domain on 2026-12-13 (https.md).

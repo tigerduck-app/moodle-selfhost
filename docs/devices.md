@@ -79,7 +79,7 @@ have, so the app doesn't sign in here at all: it takes the token pair `launch.ph
 hand it, from `./moodle token <user> --private`. Release builds can't switch.
 
 ```bash
-./moodle app android                     # the only device, as b11307001
+./moodle app android                     # the only device, as the seed's main student
 ./moodle app android --serial emulator-5554 --user b11307002
 ./moodle app android --fdroid            # the F-Droid debug build
 ./moodle app android --clear             # back to NTUST's Moodle

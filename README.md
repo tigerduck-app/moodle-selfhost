@@ -151,7 +151,8 @@ the seeded course numbers on the class table; see
 | `./moodle cron` | Run Moodle's scheduled tasks once (notifications need this). |
 | `./moodle seed [--check] [--volume] [--me=ID] [--term=CODE]` | Fill the site with test data (replaces an earlier seed); `--check` then checks it through the apps' web service calls. See [docs/seed.md](docs/seed.md). |
 | `./moodle seed --check-only \| --list \| --remove` | Check, list or remove the existing seed. |
-| `./moodle app android [--user U] [--serial S] [--fdroid] [--clear]` | Point a debug build of the Android app at this server as a seed user (default `b11307001`); `--clear` goes back to NTUST's Moodle. |
+| `./moodle app android [--user U] [--serial S] [--fdroid] [--clear]` | Point a debug build of the Android app at this server as a seed user (default: the seed's main student, `b11307001` or your `--me` ID); `--clear` goes back to NTUST's Moodle. |
+| `./moodle api-check [user]` | Check the site offers every Moodle function and page the apps and backend use, and that site info lists them for a seed student. See [docs/app-api.md](docs/app-api.md). |
 | `./moodle token <username> [--private]` | Print a `moodle_mobile_app` web service token for a user; `--private` adds the private token (for auto-login). |
 | `./moodle cert` | Show the HTTPS mode and certificate. |
 | `./moodle cert local [--force]` | Switch to the local CA; `--force` reissues the certificate. |

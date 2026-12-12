@@ -756,8 +756,8 @@ cmd_seed() {
 # the token pair launch.php would hand it (tigerduck-app-android's DebugMoodleReceiver).
 cmd_app() {
   local platform="${1:-}"; [ $# -gt 0 ] && shift
-  [ "$platform" = android ] || die "Usage: ./moodle app android [--user <username>] [--serial <serial>] [--fdroid] [--clear]"
-  local user="b11307001" serial="" pkg="org.ntust.app.tigerduck" clear=0 adb pair token privatetoken
+  [ "$platform" = android ] || die "Usage: ./moodle app android [--user <username>] [--serial <serial>] [--fdroid] [--without=<functions>] [--clear]"
+  local user="" serial="" pkg="org.ntust.app.tigerduck" clear=0 without="" adb pair token privatetoken
   while [ $# -gt 0 ]; do
     case "$1" in
       --user) user="${2:?--user needs a username}"; shift ;;
@@ -766,7 +766,8 @@ cmd_app() {
       --serial=*) serial="${1#--serial=}" ;;
       --fdroid) pkg="org.ntust.app.tigerduck.fdroid" ;;
       --clear) clear=1 ;;
-      *) die "Usage: ./moodle app android [--user <username>] [--serial <serial>] [--fdroid] [--clear]" ;;
+      --without=*) without="$1" ;;
+      *) die "Usage: ./moodle app android [--user <username>] [--serial <serial>] [--fdroid] [--without=<functions>] [--clear]" ;;
     esac
     shift
   done
@@ -783,7 +784,8 @@ cmd_app() {
 
   check_docker
   is_running webserver || die "The server isn't running. Start it with ./moodle up first."
-  pair="$(php_cli /opt/tdmoodle/token.php --username="$user" --private)" || die "No token for $user (see above)."
+  [ -n "$user" ] || user="$(seed_main_user)"
+  pair="$(php_cli /opt/tdmoodle/token.php --username="$user" --private ${without:+"$without"})" || die "No token for $user (see above)."
   token="${pair%% *}"
   privatetoken="${pair#* }"
   [ -n "$token" ] && [ "$token" != "$pair" ] || die "token.php printed no token pair for $user."
@@ -798,19 +800,63 @@ cmd_app() {
   note "The app only receives this in a debug build (release builds have no receiver)."
 }
 
+# The seed's main student (b11307001, or the --me ID), or dies when there's no seed.
+seed_main_user() {
+  local user
+  user="$(php_cli /opt/tdmoodle/seed.php --main-user 2>/dev/null)" && [ -n "$user" ] ||
+    die "No seed yet. Run ./moodle seed, or name a user."
+  printf '%s\n' "$user"
+}
+
+# Checks this site offers every web service function and page the TigerDuck apps and backend
+# use (php/app-api.php, docs/app-api.md), then asks site info over HTTPS with a seed
+# student's token, as the apps do.
+cmd_api_check() {
+  local user="${1:-}" token names info missing="" name rc=0
+  check_docker
+  is_running webserver || die "The server isn't running. Start it with ./moodle up first."
+  [ -n "$user" ] || user="$(seed_main_user)"
+  say "Checking the functions and pages the apps use"
+  php_cli /opt/tdmoodle/app-api.php || rc=1
+  echo
+  say "Site info for $user over HTTPS, as the apps ask it"
+  token="$(php_cli /opt/tdmoodle/token.php --username="$user" 2>/dev/null)" ||
+    die "No token for $user. Name a seed user: ./moodle api-check <username>"
+  names="$(php_cli /opt/tdmoodle/app-api.php --names)"
+  # The token goes in the POST body, as the apps send it, not in the URL.
+  info="$(curl -sS --max-time 30 --resolve "$HOST:$PORT:$CONNECT_IP" \
+    --data-urlencode "wstoken=$token" -d wsfunction=core_webservice_get_site_info \
+    -d moodlewsrestformat=json "$WWWROOT/webservice/rest/server.php")" || die "The site info request failed."
+  case "$info" in *'"exception"'*) die "Site info refused: $(printf '%s' "$info" | head -c 300)" ;; esac
+  for name in $names; do
+    case "$info" in
+      *"\"name\":\"$name\""*) ;;
+      *) missing="$missing $name" ;;
+    esac
+  done
+  if [ -n "$missing" ]; then
+    echo "FAIL site info for $user doesn't list:$missing"
+    rc=1
+  else
+    echo "PASS site info for $user lists all $(printf '%s\n' $names | grep -c .) functions"
+  fi
+  return "$rc"
+}
+
 cmd_token() {
-  local user="" private=""
+  local user="" private="" without="" usage="Usage: ./moodle token <username> [--private] [--without=<function>,...]"
   while [ $# -gt 0 ]; do
     case "$1" in
       --private) private="--private" ;;
-      -*) die "Usage: ./moodle token <username> [--private]" ;;
-      *) [ -z "$user" ] || die "Usage: ./moodle token <username> [--private]"; user="$1" ;;
+      --without=*) without="$1" ;;
+      -*) die "$usage" ;;
+      *) [ -z "$user" ] || die "$usage"; user="$1" ;;
     esac
     shift
   done
-  [ -n "$user" ] || die "Usage: ./moodle token <username> [--private]"
+  [ -n "$user" ] || die "$usage"
   check_docker
-  php_cli /opt/tdmoodle/token.php --username="$user" ${private:+"$private"}
+  php_cli /opt/tdmoodle/token.php --username="$user" ${private:+"$private"} ${without:+"$without"}
 }
 
 # Restarts what's needed after a certificate or mode change, if the stack is running.
@@ -1080,10 +1126,16 @@ Commands
                      (--check-only checks the existing seed); --list prints the seeded
                      users and courses; --remove deletes them.
   app android        Point a debug build of the Android app at this server as a seed user:
-                     --user <username> (default b11307001), --serial <serial>, --fdroid
-                     (the F-Droid build), --clear (back to NTUST's Moodle).
+                     --user <username> (default: the seed's main student), --serial <serial>, --fdroid
+                     (the F-Droid build), --without=<functions> (a token whose site info leaves
+                     them out), --clear (back to NTUST's Moodle).
+  api-check [user]   Check the site offers every web service function and page the apps and
+                     backend use (docs/app-api.md), and that site info lists them for a seed
+                     student (default: the seed's main student).
   token <username>   Print a moodle_mobile_app web service token for a user. --private
-                     prints the token and its private token (for auto-login).
+                     prints the token and its private token (for auto-login);
+                     --without=<function>,... gives a token whose service leaves those
+                     functions out, to test the apps' feature gating.
   cert               Show the HTTPS mode and certificate.
   cert local         Use the local CA (default). --force reissues the certificate.
   cert certbot       Get a Let's Encrypt certificate for TDMOODLE_HOST through DNS-01
@@ -1115,6 +1167,7 @@ main() {
     shell) cmd_shell "$@" ;;
     cron) cmd_cron "$@" ;;
     seed) cmd_seed "$@" ;;
+    api-check) cmd_api_check "$@" ;;
     app) cmd_app "$@" ;;
     token) cmd_token "$@" ;;
     cert) cmd_cert "$@" ;;
