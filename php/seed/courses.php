@@ -20,12 +20,8 @@ final class courses extends area {
     }
 
     private function categories(): void {
-        $root = $this->s->gen->create_category([
-            'name' => 'TigerDuck seed',
-            'idnumber' => marker::CATEGORY,
-            'description' => '<p>Test data from <code>./moodle seed</code>. Re-seeding replaces it.</p>',
-        ]);
-        $this->s->categories['root'] = (int) $root->id;
+        $root = $this->category('root', 'TigerDuck seed', marker::CATEGORY, 0,
+            '<p>Test data from <code>./moodle seed</code>. Re-seeding replaces it.</p>');
         $children = [];
         foreach (array_merge([$this->s->cur], $this->s->prev, [$this->s->next]) as $code) {
             $children[$code] = term::label($code);
@@ -36,13 +32,23 @@ final class courses extends area {
             $children['volume'] = 'Volume';
         }
         foreach ($children as $key => $name) {
-            $category = $this->s->gen->create_category([
-                'name' => $name,
-                'idnumber' => marker::CATEGORY . '-' . strtolower($key),
-                'parent' => $root->id,
-            ]);
-            $this->s->categories[$key] = (int) $category->id;
+            $this->category($key, $name, marker::CATEGORY . '-' . strtolower($key), $root);
         }
+    }
+
+    /**
+     * A seed category. One an earlier cleanup kept (it held something the seed didn't make) is
+     * reused, as its idnumber can't be taken twice, and recorded again.
+     */
+    private function category(string $key, string $name, string $idnumber, int $parent, string $description = ''): int {
+        global $DB;
+        $id = (int) $DB->get_field('course_categories', 'id', ['idnumber' => $idnumber]);
+        if (!$id) {
+            $id = (int) $this->s->gen->create_category(['name' => $name, 'idnumber' => $idnumber, 'parent' => $parent,
+                'description' => $description])->id;
+        }
+        $this->s->made('category', $id);
+        return $this->s->categories[$key] = $id;
     }
 
     /** The previous fall or spring term (retaken course) and the latest summer term. */
@@ -212,6 +218,7 @@ final class courses extends area {
             'lang' => '',
         ];
         $course = $this->s->gen->create_course($record);
+        $this->s->made('course', $course->id);
         $this->s->courses[$key] = $course;
 
         foreach ($def['members'] as $userkey => $spec) {

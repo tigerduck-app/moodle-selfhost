@@ -70,6 +70,8 @@ final class forums extends area {
         }
         forum_tp_mark_posts_read($s->user('main'), $read);
         $s->facts['DS-news-total'] = count($list);
+        // The check's expectations hold until the timed post opens (check::MAX_AGE).
+        $s->facts['stale'] = $s->days(3);
         $s->facts['DS-news-read'] = count($read);
     }
 

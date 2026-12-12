@@ -37,6 +37,11 @@ final class seeder {
     public array $items = [];
     /** @var array extra facts the check needs (expected values) */
     public array $facts = [];
+    /**
+     * @var array what the seed made, by kind, for cleanup::remove(): 'category', 'course' and
+     *      'user' ids, and 'config' (site settings it changed, with their earlier values)
+     */
+    public array $created = ['category' => [], 'course' => [], 'user' => [], 'config' => []];
 
     public function __construct(
         public string $password,
@@ -70,13 +75,20 @@ final class seeder {
         if ($this->volume) {
             $areas[] = new volume($this);
         }
+        // Whatever happens, what was made so far is recorded, so the next cleanup finds it.
+        \core_shutdown_manager::register_function([$this, 'save_state']);
         foreach ($areas as $area) {
             $start = microtime(true);
             $summary = $area->seed();
             printf("  %-12s %s (%.1f s)\n", $area->name(), $summary, microtime(true) - $start);
+            $this->save_state();
         }
         files::clear_drafts();
-        $this->save_state();
+    }
+
+    /** Records something the seed made (a 'category', 'course' or 'user' id), for the cleanup. */
+    public function made(string $kind, int $id): void {
+        $this->created[$kind][] = $id;
     }
 
     /** Seconds from the seed time. */
@@ -121,8 +133,8 @@ final class seeder {
         return $this->courses[$key] ?? throw new \coding_exception("No seed course '$key'");
     }
 
-    /** Saves the ids by key, for ./moodle seed --check. Removed with the seed. */
-    private function save_state(): void {
+    /** Saves what the seed made and the ids by key (cleanup, --check). Removed with the seed. */
+    public function save_state(): void {
         $ids = fn(array $records) => array_map(fn($r) => is_object($r) ? (int) $r->id : (int) $r, $records);
         $state = [
             'time' => $this->now,
@@ -137,6 +149,7 @@ final class seeder {
             'cms' => $this->cms,
             'items' => $this->items,
             'facts' => $this->facts,
+            'created' => $this->created,
         ];
         set_config('state', json_encode($state), marker::CONFIG);
     }

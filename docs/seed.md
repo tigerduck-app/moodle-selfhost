@@ -18,11 +18,35 @@ apps' Moodle parsing, and its name says which case it is.
 | `--term=<code>` | The current term, e.g. `1151`, `1152` or `115H`. Default: from today in Taipei (Feb-Jun spring `(Y-1912)2`, Jul-Aug summer `(Y-1912)H`, Sep-Dec fall `(Y-1911)1`, Jan fall of the year before). |
 | `--volume` | Also make the heavy data (below). About 30 s more, and the next seed takes about 25 s more to remove it. |
 | `--check` | After seeding, call the web service functions the apps use, as the main student, and print one PASS or FAIL line per expectation. Exits 1 on any FAIL. |
-| `--check-only` | Only the check, on the existing seed. |
+| `--check-only` | Only the check, on the existing seed. It needs a seed under 3 days old (below). |
 | `--list`, `--remove` | Print the seed; remove it. |
 
 All dates are relative to the moment you seed, so re-seed to refresh them ("due in 1 hour" is only
 true for an hour). Re-seeding removes the earlier seed first.
+
+Before it removes anything, a seed checks what could make it fail: the password on stdin, and
+every username it will make. `--me` may not give a username the seed uses for another user (for
+example `--me=B11307002`, the name-then-ID fixture), nor one that belongs to a user the seed
+didn't make. One seed runs at a time: a Moodle lock (`tdseed`) covers removing the earlier seed
+and making the new one, and `--remove` takes it too; a second `./moodle seed` waits 10 seconds,
+then gives up.
+
+### What a re-seed or `--remove` removes
+
+The seed records what it makes in its saved state (`config_plugins`, plugin `tdseed`): the ids of
+its categories, courses and users, and the site setting it changed with its earlier value. It
+saves the record after each area and when the process ends, so an interrupted seed is recorded
+too. Removing deletes only recorded ids that still carry the seed's markers: categories whose
+idnumber starts with `tdseed`, courses in those categories, users with an
+`@seed.tigerduck.test` email. So a course you add to a seed category, or a user you give a seed
+email, stays. A seed category that isn't empty afterwards is kept, with a warning, and the next
+seed reuses it. With no record (a seed from before 2026-12-13), it falls back to the markers
+alone and first lists what it removes.
+
+It also removes: the assignments' extension events (user events, course 0, which deleting a
+course leaves behind), notifications to the seed users, main's interest tags when nothing else
+uses them, draft files whose author is `TigerDuck seed`, and the record. Custom roles
+(`auditor_student`, `tdseed_visitor`) and the profile fields (`tdseed_*`) stay for reuse.
 
 ## Signing in
 
@@ -134,7 +158,8 @@ N6 `Offline + cutoff`, N7 `Offline graded via scale` (scale `可,良,優`, grade
 
 COLIST: T1 `Team: teammate submitted 組員已交` (team submission by the teammate for 第一組), T2
 `Team: all must submit 全員需繳` (the teammate submitted, main did not: team stays draft), T3
-`Team: no group 未分組` (main is in no group of its grouping), A30 `Group override 群組覆寫` (due +2
+`Team: no group 未分組` (main is in no group of its grouping, so main's team is the default group
+0; nothing is submitted), A30 `Group override 群組覆寫` (due +2
 days; 第一組 override +5). Main is in two groups (第一組 &amp; Friends, 第二組、測試); the team
 assignments use a grouping that holds only one of them, so Moodle can pick main's team.
 
@@ -179,7 +204,10 @@ Percentage. ML: Real (percentage). PE: gradebook hidden from students.
 
 `b11307012` has every notification off (`emailstop` = 1). The seed locks the email processor for
 assignment notifications site-wide: config `email_provider_mod_assign_assign_notification_locked`
-= 1 in plugin `message`. It stays on after `--remove` (it's a site setting, not data).
+= 1 in plugin `message`. It records the earlier value (Moodle's install default is `0`) and puts
+it back on `--remove` and before a re-seed, as long as the setting still has the seed's `1`; if
+someone changed it since, it stays as they left it. If it was already `1`, the seed doesn't
+take it over.
 
 ## Volume (`--volume`)
 
@@ -196,8 +224,16 @@ disk space).
 `mod_assign_get_submission_status`, the forum, contents, grades, members, comments and preference
 functions) as the main student, in a second PHP process that runs as a web service server: a
 `moodle_mobile_app` token, filters on, file URLs rewritten. It prints one line per expectation
-(98 normally, 103 with `--volume`) and exits 1 on any FAIL. The expectations assert what Moodle
+(108 normally, 113 with `--volume`) and exits 1 on any FAIL. The expectations assert what Moodle
 does, so a FAIL after a Moodle upgrade means Moodle changed, and the list below needs updating.
+The functions the apps call come from `php/app-functions.php`, the list `./moodle api-check`
+uses too.
+
+The expectations are for a fresh seed: the seed's data is relative to the moment it ran, and the
+first thing to move on is the timed post, which opens 3 days after seeding (then the restrictions
+at 7 days). So `--check-only` on a seed 3 days old or more prints a single FAIL, "the seed is
+from …; re-seed", instead of a page of misleading ones. The check writes one preference of
+main's (the locked one, as the apps would), reads it back, and puts main's own value back.
 
 ## What Moodle 4.5 actually does
 
@@ -233,8 +269,8 @@ Submission status (`mod_assign_get_submission_status`):
   member's own submission submitted. With "all members must submit", the team record stays
   `draft` and main has no own record. A student in no group of the grouping gets no
   `submissiongroup` and `usergroups = []`; the group-0 team record is created on the first status
-  call (`new`).
-- `core_comment_get_comments` pages comments 15 at a time (`count` 25).
+  call, and later calls show it as `new`.
+- `core_comment_get_comments` pages comments 15 at a time: `count` 25, pages of 15 and 10.
 
 Forums:
 - `numdiscussions` and `unreadpostscount` don't count a timed post before its `timestart`, and
@@ -286,13 +322,14 @@ Notification preferences:
 - `disableall` is an int (`1` for a user with `emailstop`), not a boolean.
 - The locked email processor comes back with `locked` true.
 - `core_user_update_user_preferences` accepts a write to the locked preference
-  (`message_provider_mod_assign_assign_notification_enabled`), returns `null` and no warnings:
-  Moodle enforces locks when sending, not when saving. (The check restores the preference.)
+  (`message_provider_mod_assign_assign_notification_enabled`), returns `null` and no warnings,
+  and keeps the value: Moodle enforces locks when sending, not when saving. (The check restores
+  main's own value.)
 
 Removing:
 - Deleting a course leaves its assignments' extension events (user events, course 0) behind; the
   seed deletes them first. Deleted users stay as `deleted = 1` rows with their user contexts, and
-  Moodle keeps notifications to them; the seed deletes those notifications. Logs and grade history
-  keep their rows, as with any deletion in Moodle.
+  Moodle keeps notifications to them; the seed deletes the seed users' notifications. Logs and
+  grade history keep their rows, as with any deletion in Moodle.
 - Course deletion normally goes through the recycle bin (a backup per course); the seed turns the
   bin off for its own run, so a re-seed takes seconds and leaves no backups.

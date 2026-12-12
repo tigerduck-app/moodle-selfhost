@@ -1,6 +1,6 @@
 <?php
-// The seed's shared helpers: markers that find a seed's data again, removing and listing it,
-// NTUST term codes, and placeholder files.
+// The seed's shared helpers: markers that find a seed's data again, listing it, NTUST term
+// codes, and placeholder files. Removing a seed is in cleanup.php.
 
 namespace tdseed;
 
@@ -18,80 +18,6 @@ final class marker {
 
     public static function email(string $username): string {
         return $username . '@' . self::EMAIL_DOMAIN;
-    }
-}
-
-/** Removes everything an earlier seed made. Custom roles and profile fields stay for reuse. */
-final class cleanup {
-    /** @return string what was removed, or '' when there was no seed */
-    public static function remove(): string {
-        global $DB, $CFG;
-        $done = [];
-
-        // Delete for good: no recycle bin backups of seed courses and activities (in this run only).
-        $CFG->forced_plugin_settings['tool_recyclebin'] = ['categorybinenable' => 0, 'coursebinenable' => 0];
-
-        $root = $DB->get_record('course_categories', ['idnumber' => marker::CATEGORY]);
-        if ($root) {
-            $categoryids = $DB->get_fieldset_select(
-                'course_categories',
-                'id',
-                'id = :id OR ' . $DB->sql_like('path', ':path'),
-                ['id' => $root->id, 'path' => $root->path . '/%']
-            );
-            [$in, $params] = $DB->get_in_or_equal($categoryids);
-            $courses = $DB->get_records_select('course', "category $in", $params, 'id');
-            // Extension events are user events (courseid 0), which deleting the course leaves behind.
-            $DB->delete_records_select('event', "modulename = 'assign' AND courseid = 0
-                AND instance IN (SELECT a.id FROM {assign} a JOIN {course} c ON c.id = a.course WHERE c.category $in)",
-                $params);
-            foreach ($courses as $course) {
-                delete_course($course, false);
-            }
-            \core_course_category::get($root->id, MUST_EXIST, true)->delete_full(false);
-            $done[] = count($courses) . ' courses';
-        }
-
-        $users = $DB->get_records_select(
-            'user',
-            'deleted = 0 AND ' . $DB->sql_like('email', ':email', false),
-            ['email' => '%@' . marker::EMAIL_DOMAIN]
-        );
-        if ($users) {
-            // Moodle keeps notifications to deleted users; the seed's go with them.
-            [$in, $params] = $DB->get_in_or_equal(array_keys($users));
-            $DB->delete_records_select('notifications', "useridto $in OR useridfrom $in", array_merge($params, $params));
-        }
-        foreach ($users as $user) {
-            delete_user($user);
-        }
-        if ($users) {
-            $done[] = count($users) . ' users';
-        }
-        // Main's interests (tags), unless something else uses them.
-        foreach (users::INTERESTS as $name) {
-            $tag = \core_tag_tag::get_by_name(\core_tag_collection::get_default(), $name);
-            if ($tag && !$tag->isstandard && !$DB->record_exists('tag_instance', ['tagid' => $tag->id])) {
-                \core_tag_tag::delete_tags([$tag->id]);
-            }
-        }
-
-        files::clear_drafts(); // Any an interrupted seed left.
-
-        $events = $DB->count_records('event', ['uuid' => marker::EVENT_UUID]);
-        if ($events) {
-            $DB->delete_records('event', ['uuid' => marker::EVENT_UUID]);
-            $done[] = $events . ' events';
-        }
-
-        if (get_config(marker::CONFIG, 'state') !== false) {
-            unset_all_config_for_plugin(marker::CONFIG);
-        }
-
-        if ($done) {
-            purge_all_caches();
-        }
-        return implode(', ', $done);
     }
 }
 

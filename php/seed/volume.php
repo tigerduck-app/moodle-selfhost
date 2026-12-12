@@ -50,6 +50,7 @@ final class volume extends area {
                 'summary' => '',
                 'summaryformat' => FORMAT_HTML,
             ]);
+            $this->s->made('course', $course->id);
             $this->s->gen->enrol_user($this->s->user('main')->id, $course->id, $this->s->roles['student']);
             $this->s->courses["VOL$i"] = $course;
             $courses[] = $course;
@@ -115,6 +116,7 @@ final class volume extends area {
                 'idnumber' => sprintf('B1130%04d', $i), 'firstnamephonetic' => '', 'lastnamephonetic' => '',
                 'middlename' => '', 'alternatename' => '',
             ]);
+            $this->s->made('user', $user->id);
             $DB->set_field('user', 'password', $hash, ['id' => $user->id]);
             $this->s->gen->enrol_user($user->id, $course->id, $this->s->roles['student']);
         }

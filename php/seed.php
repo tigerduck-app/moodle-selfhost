@@ -8,12 +8,14 @@
 //   php /opt/tdmoodle/seed.php [--me=<student ID>] [--term=<code>] [--volume] [--check]
 //                              [--check-only] [--list] [--remove] < password
 //
-// What a seed made is found again by markers, never by name:
+// What a seed made is recorded in its saved state (config_plugins, plugin "tdseed"), and
+// removed by those ids, only while they still carry the seed's markers (php/seed/cleanup.php):
 //   - courses and categories under the category with idnumber "tdseed";
 //   - users whose email ends in "@seed.tigerduck.test";
 //   - site and user calendar events whose uuid is "tdseed", and the assignments' extension events;
 //   - draft files whose author is "TigerDuck seed" (left by an interrupted seed);
-//   - the config_plugins rows of plugin "tdseed" (ids for --check).
+//   - the config_plugins rows of plugin "tdseed" (the record, and ids for --check);
+//   - the site setting it changed (the email lock), put back to its earlier value.
 // The custom roles (auditor_student, tdseed_visitor) and the profile fields (tdseed_*) are
 // made once and kept, so a re-seed reuses them.
 
@@ -37,8 +39,8 @@ require_once($CFG->dirroot . '/grade/lib.php');
 require_once($CFG->libdir . '/gradelib.php');
 require_once($CFG->dirroot . '/group/lib.php');
 
-foreach (['lib', 'seeder', 'users', 'courses', 'assignments', 'forums', 'contents', 'grades', 'prefs', 'volume',
-        'check'] as $file) {
+foreach (['lib', 'cleanup', 'seeder', 'users', 'courses', 'assignments', 'forums', 'contents', 'grades', 'prefs',
+        'volume', 'check'] as $file) {
     require_once(__DIR__ . "/seed/$file.php");
 }
 
@@ -102,24 +104,55 @@ if ($me !== '' && !preg_match('/^[A-Za-z0-9]{4,20}$/', $me)) {
     cli_error("--me must be a student ID such as B11307001 (4-20 letters and digits), not '$me'.");
 }
 
+// Everything that can fail is checked before anything is removed.
+$password = '';
+if (!$options['remove']) {
+    $password = trim((string) fgets(STDIN));
+    if (strlen($password) < 8) {
+        cli_error('Pass the seed users\' password on stdin (./moodle seed does).');
+    }
+    $names = tdseed\users::usernames($me, (bool) $options['volume']);
+    $twice = array_unique(array_diff_assoc($names, array_unique($names)));
+    if ($twice) {
+        cli_error("--me=$me makes the username " . implode(', ', $twice) . ', which the seed already gives another '
+            . 'user (docs/seed.md); pick another ID.');
+    }
+    [$in, $params] = $DB->get_in_or_equal($names);
+    $taken = $DB->get_records_select('user', "deleted = 0 AND mnethostid = ? AND username $in",
+        array_merge([$CFG->mnet_localhost_id], $params), 'username', 'id, username');
+    $ours = tdseed\cleanup::user_ids();
+    foreach ($taken as $user) {
+        if (!in_array($user->id, $ours)) {
+            cli_error("A user named {$user->username} exists and isn't from the seed, so the seed won't replace it; "
+                . 'pick another --me.');
+        }
+    }
+}
+
+// One seed at a time: the lock covers removing the earlier seed and making the new one.
+$lock = \core\lock\lock_config::get_lock_factory('tdseed')->get_lock('seed', 10);
+if (!$lock) {
+    cli_error('Another ./moodle seed is running; try again when it ends.');
+}
+
 $start = microtime(true);
-$removed = tdseed\cleanup::remove();
-if ($removed) {
-    printf("Removed the earlier seed: %s (%.1f s)\n", $removed, microtime(true) - $start);
+try {
+    $removed = tdseed\cleanup::remove();
+    if ($removed) {
+        printf("Removed the earlier seed: %s (%.1f s)\n", $removed, microtime(true) - $start);
+    }
+    if (!$options['remove']) {
+        echo 'Seeding term ' . tdseed\term::label($term) . ($options['volume'] ? ' with volume data' : '') . "\n";
+        $seedstart = microtime(true);
+        $seed = new tdseed\seeder($password, time(), $me, $term, (bool) $options['volume']);
+        $seed->run();
+    }
+} finally {
+    $lock->release();
 }
 if ($options['remove']) {
     exit(0);
 }
-
-$password = trim((string) fgets(STDIN));
-if (strlen($password) < 8) {
-    cli_error('Pass the seed users\' password on stdin (./moodle seed does).');
-}
-
-echo 'Seeding term ' . tdseed\term::label($term) . ($options['volume'] ? ' with volume data' : '') . "\n";
-$seedstart = microtime(true);
-$seed = new tdseed\seeder($password, time(), $me, $term, (bool) $options['volume']);
-$seed->run();
 tdseed\listing::print();
 
 $main = $seed->user('main');

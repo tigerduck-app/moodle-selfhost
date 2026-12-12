@@ -140,7 +140,8 @@ final class assignments extends area {
             'Every member must submit; the teammate did, main did not: the team submission stays draft.');
         $this->create('T3', 'COLIST', 'Team: no group 未分組',
             $team + ['teamsubmissiongroupingid' => 'tdseed-teamB', 'duedate' => $s->days(6)],
-            'Main is in no group of this grouping: main submits for the default group.');
+            'Main is in no group of this assignment\'s grouping, so main\'s team is the default group (group 0). '
+            . 'Nothing is submitted.');
         $this->submit('T1', 'teammate', ['text' => '<p>Team answer 組別作業.</p>']);
         $this->submit('T2', 'teammate', ['text' => '<p>My part 我的部分.</p>', 'final' => true]);
 

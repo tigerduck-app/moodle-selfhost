@@ -68,8 +68,12 @@ trait check_course {
             'discussion_posts: 13 posts, replies 6 deep, 2 roots (one with parent 0)',
             count($posts) . " posts, depth $max, $roots roots");
         $deleted = array_values(array_filter($posts, fn($p) => !empty($p['isdeleted'])));
-        $this->expect(count($deleted) === 1, 'discussion_posts: one post isdeleted = true, its replies kept',
-            $deleted ? 'subject "' . $deleted[0]['subject'] . '", message "' . self::plain($deleted[0]['message']) . '"' : '');
+        $this->expect(count($deleted) === 1, 'discussion_posts: one post isdeleted = true, its replies kept');
+        $subject = $deleted[0]['subject'] ?? '';
+        $message = self::plain($deleted[0]['message'] ?? '');
+        $this->expect($subject === 'This forum post has been removed'
+            && $message === 'The content of this forum post has been removed and can no longer be accessed.',
+            'discussion_posts: the deleted post carries Moodle\'s note (en) as subject and message', "\"$subject\"");
     }
 
     private function contents(): void {
@@ -81,7 +85,7 @@ trait check_course {
         $bysection = [];
         foreach ($sections as $section) {
             $bysection[$section['section']] = $section;
-            foreach ($section['modules'] as $module) {
+            foreach ($section['modules'] ?? [] as $module) {
                 $modules[$module['id']] = $module + ['sectionnum' => $section['section']];
             }
         }
@@ -91,16 +95,21 @@ trait check_course {
             'course_contents: label, page, book, quiz, choice and glossary are in the raw answer (section 4)',
             implode(', ', $unsupported));
         $restricted = $cm('restricted');
-        $this->expect($restricted && $restricted['uservisible'] === false && empty($restricted['contents']),
-            'course_contents: the date-restricted file comes back with uservisible = false and no contents',
-            $restricted ? 'availabilityinfo "' . self::plain($restricted['availabilityinfo'] ?? '') . '"' : 'absent');
+        $availability = self::plain($restricted['availabilityinfo'] ?? '');
+        $this->expect($restricted && ($restricted['uservisible'] ?? null) === false && empty($restricted['contents'])
+            && str_starts_with($availability, 'Available from'),
+            'course_contents: the date-restricted file comes back with uservisible = false, no contents and "Available from"',
+            "availabilityinfo \"$availability\"");
         $this->expect(!$cm('hidden-file'), 'course_contents: the file hidden from students is left out');
         $this->expect(!isset($bysection[5]) && !$cm('hidden-section-file'),
             'course_contents: the hidden section and its file are left out (hidden sections: completely invisible)');
-        foreach (['url-js' => 'javascript:', 'url-ftp' => 'ftp:', 'url-mailto' => 'mailto:'] as $key => $scheme) {
+        $urls = ['url-js' => ['javascript:', null], 'url-mailto' => ['mailto:', null],
+            'url-ftp' => ['ftp:', 'ftp://example.com/file'], 'url-http' => ['http:', 'http://example.com']];
+        foreach ($urls as $key => [$scheme, $want]) {
             $url = $cm($key);
-            $this->expect($url !== null, "course_contents: the $scheme URL module is listed",
-                $url ? 'contents: ' . ($url['contents'] ? $url['contents'][0]['fileurl'] : '(none)') : 'absent');
+            $got = $url['contents'][0]['fileurl'] ?? null;
+            $this->expect($url !== null && $got === $want, "course_contents: the $scheme URL module is listed with "
+                . ($want === null ? 'no contents' : "fileurl $want"), $url ? 'fileurl ' . var_export($got, true) : 'absent');
         }
         $this->expect(($cm('no-file')['contents'] ?? null) === [], 'course_contents: the resource whose file was removed has no contents');
         $two = $cm('two-files')['contents'] ?? [];
@@ -112,7 +121,8 @@ trait check_course {
         $this->expect(count($folder) === 30 && count($notes) === 2, 'course_contents: folder of 30 files, notes.pdf in two subfolders',
             implode(' ', $notes));
         $this->expect(($cm('folder-empty')['contents'] ?? null) === [], 'course_contents: the empty folder has no contents');
-        $this->expect(($bysection[1]['name'] ?? '') !== '', 'course_contents: section 1 name', $bysection[1]['name'] ?? '');
+        $this->expect(($bysection[1]['name'] ?? '') === 'Week &amp; Review', 'course_contents: section 1 name comes back as stored',
+            $bysection[1]['name'] ?? '');
 
         $byfield = $this->data('core_course_get_courses_by_field', ['field' => 'id', 'value' => $this->course('DS')],
             'courses_by_field')['courses'][0] ?? [];
@@ -155,7 +165,8 @@ trait check_course {
         $this->expect($total && self::plain($total[0]['gradeformatted']) !== '-',
             'grade_items: DS course total is shown (course set to total without hidden items)', $total ? $show($total[0]) : '');
         $mod = array_values(array_filter($items, fn($i) => ($i['itemmodule'] ?? '') === 'assign' && !empty($i['graderaw'])));
-        $this->expect(count($mod) >= 2, 'grade_items: graded assignments appear as mod items with a cmid',
+        $this->expect(count($mod) === 2 && !array_filter($mod, fn($i) => empty($i['cmid'])),
+            'grade_items: the 2 graded assignments (A19, A21) are mod items with a cmid',
             implode(', ', array_map(fn($i) => "{$i['itemname']} {$i['gradeformatted']}", $mod)));
         $displays = ['PRIV' => ['PRIV-quiz', 'A'], 'COLIST' => ['COLIST-proposal', '92.00 %'],
             'ML' => ['ML-hw1', '88.25 (88.25 %)']];
@@ -184,6 +195,16 @@ trait check_course {
         sort($roles);
         $this->expect(!array_diff(['auditor_student', 'editingteacher', 'manager', 'student', 'teacher', 'tdseed_visitor'], $roles),
             'enrolled_users: DS has every role of the matrix', implode(', ', $roles));
+        $names = [];
+        foreach ($ds as $u) {
+            foreach ($u['roles'] ?? [] as $role) {
+                $names[$role['shortname']] = $role['name'] ?? null;
+            }
+        }
+        $standard = array_intersect_key($names, array_flip(['editingteacher', 'teacher', 'student', 'manager']));
+        $this->expect(!array_filter($standard, fn($n) => $n !== '') && ($names['auditor_student'] ?? '') === '旁聽生 Auditor',
+            'enrolled_users: standard roles come back with an empty name, a custom role with its name',
+            'auditor_student "' . ($names['auditor_student'] ?? '') . '"');
         $listed = array_map(fn($u) => $keys[$u['id']] ?? $u['id'], $ds);
         $this->expect(in_array('suspended', $listed) && in_array('disabled', $listed),
             'enrolled_users: DS lists the suspended student and the user with no role', count($ds) . ' users');
@@ -222,11 +243,11 @@ trait check_course {
         $prefs = $this->data('core_message_get_user_notification_preferences', ['userid' => $this->main->id], 'prefs main');
         $locked = null;
         foreach ($prefs['preferences']['components'] ?? [] as $component) {
-            foreach ($component['notifications'] as $notification) {
-                if ($notification['preferencekey'] === 'message_provider_mod_assign_assign_notification') {
-                    foreach ($notification['processors'] as $processor) {
-                        if ($processor['name'] === 'email') {
-                            $locked = $processor['locked'];
+            foreach ($component['notifications'] ?? [] as $notification) {
+                if (($notification['preferencekey'] ?? '') === 'message_provider_mod_assign_assign_notification') {
+                    foreach ($notification['processors'] ?? [] as $processor) {
+                        if (($processor['name'] ?? '') === 'email') {
+                            $locked = $processor['locked'] ?? null;
                         }
                     }
                 }
@@ -234,12 +255,30 @@ trait check_course {
         }
         $this->expect($locked === true, 'notification_preferences: email is locked for mod_assign assign_notification');
         $this->expect(($prefs['preferences']['disableall'] ?? null) === 0, 'notification_preferences: main disableall = 0');
-        $write = $this->call('core_user_update_user_preferences', ['preferences' => [
-            ['type' => 'message_provider_mod_assign_assign_notification_enabled', 'value' => 'none']]]);
-        $warnings = $write['data']['warnings'] ?? [];
-        $this->expect($write['ok'], 'update_user_preferences: writing the locked row is accepted (Moodle checks locks only when sending)',
-            $write['ok'] ? count($warnings) . ' warnings' : $write['errorcode']);
-        unset_user_preference('message_provider_mod_assign_assign_notification_enabled', $this->main);
+        $this->prefs_write();
+    }
+
+    /** Writes the locked preference as the apps do, reads it back, then puts main's value back. */
+    private function prefs_write(): void {
+        global $DB;
+        $name = 'message_provider_mod_assign_assign_notification_enabled';
+        $where = ['userid' => $this->main->id, 'name' => $name];
+        $before = $DB->get_field('user_preferences', 'value', $where); // false: no preference.
+        try {
+            $write = $this->call('core_user_update_user_preferences', ['preferences' => [['type' => $name, 'value' => 'none']]]);
+            $after = $DB->get_field('user_preferences', 'value', $where);
+            $this->expect($write['ok'] && $write['data'] === null && $after === 'none',
+                'update_user_preferences: a write to the locked row is accepted (null, no warnings) and kept',
+                $write['ok'] ? 'stored ' . var_export($after, true) : $write['errorcode']);
+        } finally {
+            if ($before === false) {
+                unset_user_preference($name, $this->main);
+            } else {
+                set_user_preference($name, $before, $this->main);
+            }
+        }
+        $this->expect($DB->get_field('user_preferences', 'value', $where) === $before,
+            'update_user_preferences: main\'s own value is back after the test', var_export($before, true));
     }
 
     private function volume(): void {
@@ -257,7 +296,7 @@ trait check_course {
         $sections = $this->data('core_course_get_contents', ['courseid' => $this->course('VOL3')], 'volume folder') ?? [];
         $files = 0;
         foreach ($sections as $section) {
-            foreach ($section['modules'] as $module) {
+            foreach ($section['modules'] ?? [] as $module) {
                 $files += count($module['contents'] ?? []);
             }
         }
@@ -265,7 +304,7 @@ trait check_course {
         $sizes = [];
         foreach ($this->data('core_course_get_contents', ['courseid' => $this->course('VOL4')], 'volume big files') ?? []
                 as $section) {
-            foreach ($section['modules'] as $module) {
+            foreach ($section['modules'] ?? [] as $module) {
                 foreach ($module['contents'] ?? [] as $file) {
                     $sizes[] = round($file['filesize'] / 1048576) . ' MiB';
                 }

@@ -23,7 +23,7 @@ final class users extends area {
 
         // One hash for all users: hashing is slow and they share the password.
         $hash = hash_internal_user_password($this->s->password);
-        foreach ($this->definitions() as $key => $def) {
+        foreach (self::definitions($this->s->me) as $key => $def) {
             $this->s->users[$key] = $this->create($def, $hash);
         }
         $this->picture($this->s->user('main'));
@@ -31,16 +31,27 @@ final class users extends area {
             . ', 5 profile fields';
     }
 
+    /** The usernames a seed makes, for the preflight check before anything is removed. */
+    public static function usernames(string $me, bool $volume): array {
+        $names = array_column(self::definitions($me), 'username');
+        if ($volume) {
+            for ($i = 1; $i <= volume::MEMBERS; $i++) {
+                $names[] = sprintf('vol%04d', $i);
+            }
+        }
+        return $names;
+    }
+
     /** Key => user fields. See docs/seed.md for what each one exercises. */
-    private function definitions(): array {
-        $mainid = $this->s->me !== '' ? strtoupper($this->s->me) : 'B11307001';
+    private static function definitions(string $me): array {
+        $mainid = $me !== '' ? strtoupper($me) : 'B11307001';
         $longname = str_repeat('很長的中文名字測試', 7) . '完'; // 64 characters.
         $longname = \core_text::substr($longname, 0, 60);
         return [
             'main' => [
                 'username' => strtolower($mainid),
                 'firstname' => $mainid . ' @',
-                'lastname' => $this->s->me !== '' ? '測試學生' : '王小明',
+                'lastname' => $me !== '' ? '測試學生' : '王小明',
                 'idnumber' => $mainid,
                 'timezone' => 'Asia/Taipei',
                 'trackforums' => 1,
@@ -106,6 +117,7 @@ final class users extends area {
             $record += $this->profile_values();
         }
         $user = $this->s->gen->create_user($record);
+        $this->s->made('user', $user->id);
         $DB->set_field('user', 'password', $hash, ['id' => $user->id]);
         $user->password = $hash;
         return $user;

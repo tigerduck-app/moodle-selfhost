@@ -14,16 +14,8 @@ require_once(__DIR__ . '/check_course.php');
 final class check {
     use check_assign, check_course;
 
-    /** Functions the apps call (Android, iOS, backend), which the service must offer. */
-    const APP_FUNCTIONS = [
-        'core_webservice_get_site_info', 'core_enrol_get_users_courses', 'core_enrol_get_enrolled_users',
-        'core_course_get_contents', 'core_course_get_courses_by_field', 'core_group_get_course_user_groups',
-        'core_comment_get_comments', 'core_user_update_picture', 'core_user_update_user_preferences',
-        'core_message_get_user_notification_preferences', 'gradereport_user_get_grade_items',
-        'mod_assign_get_assignments', 'mod_assign_get_submission_status', 'mod_forum_get_forums_by_courses',
-        'mod_forum_get_forum_discussions', 'mod_forum_get_discussion_posts', 'mod_forum_view_forum_discussion',
-        'mod_resource_view_resource', 'mod_folder_view_folder', 'mod_url_view_url', 'tool_mobile_get_autologin_key',
-    ];
+    /** A seed older than this fails the check: its timed post (+3 days) has opened by then. */
+    const MAX_AGE = 3 * DAYSECS;
 
     private int $pass = 0;
     private int $fail = 0;
@@ -32,6 +24,8 @@ final class check {
     private \stdClass $service;
     /** @var string[] functions of the moodle_mobile_app service */
     private array $functions;
+    /** @var string[] functions the apps call (php/app-functions.php, shared with ./moodle api-check) */
+    private array $appfunctions;
 
     public static function run(): bool {
         return (new self())->all();
@@ -47,11 +41,22 @@ final class check {
         $this->state = $state;
         $this->service = $DB->get_record('external_services', ['shortname' => MOODLE_OFFICIAL_MOBILE_SERVICE,
             'enabled' => 1], '*', MUST_EXIST);
+        $this->appfunctions = array_keys(require(__DIR__ . '/../app-functions.php'));
         $this->functions = $DB->get_fieldset_select('external_services_functions', 'functionname',
             'externalserviceid = ?', [$this->service->id]);
         $this->main = $DB->get_record('user', ['id' => $state['users']['main']], '*', MUST_EXIST);
 
         echo "Checking as {$this->main->username} (" . fullname($this->main) . "), term {$state['term']}\n";
+        // The expectations hold while the seed's time-relative data hasn't moved on: the first to
+        // change is the timed post, which opens 3 days after the seed.
+        $stale = $state['facts']['stale'] ?? $state['time'] + self::MAX_AGE;
+        if (time() >= $stale) {
+            $date = fn(int $time) => userdate($time, '%Y-%m-%d %H:%M', term::TZ);
+            $this->expect(false, 'the seed is from ' . $date($state['time']) . '; its time-relative data (the timed post, '
+                . 'then the restrictions) moved on at ' . $date($stale), 're-seed: ./moodle seed --check');
+            printf("\nCheck: %d PASS, %d FAIL\n", $this->pass, $this->fail);
+            return false;
+        }
         $admin = $USER;
         $this->as($this->main, function () {
             $this->site_info();
@@ -141,8 +146,9 @@ final class check {
         return sprintf('%+.1f d', ($time - $this->state['time']) / DAYSECS);
     }
 
-    /** Text without tags and entities, as the apps show it. */
+    /** Text without tags and entities, whitespace (NBSP too) collapsed, as the apps show it. */
     private static function plain(?string $html): string {
-        return trim(html_entity_decode(strip_tags((string) $html), ENT_QUOTES | ENT_HTML5, 'UTF-8'));
+        $text = html_entity_decode(strip_tags((string) $html), ENT_QUOTES | ENT_HTML5, 'UTF-8');
+        return trim(preg_replace('/[\s\x{00A0}\x{3000}]+/u', ' ', $text));
     }
 }
