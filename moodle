@@ -380,7 +380,9 @@ certbot_args() {
   CERTBOT_ARGS+=("certbot/dns-$plugin:$CERTBOT_TAG")
 
   if [ "$action" = renew ]; then
-    CERTBOT_ARGS+=(renew --non-interactive --cert-name "$HOST")
+    # Without a terminal, certbot renew first sleeps up to 8 minutes (meant for cron).
+    # Someone is waiting on ./moodle cert renew, so skip that.
+    CERTBOT_ARGS+=(renew --non-interactive --no-random-sleep-on-renew --cert-name "$HOST")
   else
     CERTBOT_ARGS+=(certonly --non-interactive --agree-tos --cert-name "$HOST" -d "$HOST" "--dns-$plugin")
     # Without --force, keep a still-valid certificate instead of asking.

@@ -169,6 +169,13 @@ expiry date.
   `dig +short moodle.dev.example.com` (or `nslookup`) on the device's network. Fixes:
   allow the domain in the router or resolver (dnsmasq: `rebind-domain-ok=/example.com/`),
   use another DNS server, or use the local CA mode.
+- **Your own DNS for the domain (split-horizon).** If your LAN or VPN (Tailscale split
+  DNS, a home DNS server) answers for the parent domain itself, it returns `NXDOMAIN` for
+  a name it doesn't know, even though public DNS has it. `dig +short <name>` prints
+  nothing while `dig +short @1.1.1.1 <name>` prints the address; `scutil --dns` on macOS
+  shows which server answers for the domain. Add the same record to that DNS server.
+  For this Mac alone, a line in `/etc/hosts` also works. The certificate isn't affected:
+  DNS-01 only uses public DNS.
 - **Android emulator and `127.0.0.1`.** A name pointing at 127.0.0.1 reaches the
   emulator itself, so `adb reverse tcp:8443 tcp:8443` is still needed.
 - **The domain is public.** The name appears in Certificate Transparency logs. Don't
@@ -178,9 +185,16 @@ expiry date.
 
 ### Tested so far
 
-Without a real domain and DNS credentials, these parts were checked: argument handling and
-the docker command for several plugins (`--print`), the plugin and its options in the
-`certbot/dns-cloudflare:v5.11.0` image, and a `--dry-run` with a dummy token for a
-reserved name, which ran certbot as a non-root user with the mounted folders, registered
-a staging account and stopped where Let's Encrypt refuses the reserved name. Not yet
-tested: a real DNS-01 challenge, Caddy serving a Let's Encrypt chain, and `renew`.
+On 2026-12-13, with a real Cloudflare zone (macOS, OrbStack): `--dry-run`, a real
+certificate (chain YE1 → Root YE → ISRG Root X2), Caddy serving it on
+`TDMOODLE_BIND=0.0.0.0` (HTTP 200 and a verified chain through the LAN IP, also with
+macOS's own trust store), the switch from local mode (wwwroot moved and caches purged),
+and `renew --dry-run`.
+
+### Troubleshooting
+
+- **`Incorrect TXT record "…" found at _acme-challenge.<name>`** right after another
+  run: Let's Encrypt still has the previous run's challenge cached (the plugin's TXT
+  records live for 120 seconds). Wait two minutes and run it again.
+- **`No TXT record found`**: the zone isn't at this DNS provider, or the record needs
+  longer to spread. Set `TDMOODLE_CERTBOT_PROPAGATION_SECONDS` (for example `60`).
