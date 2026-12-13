@@ -21,7 +21,7 @@ Left for later:
 
 ## 2. Debug base-URL override in the apps (Android done)
 
-- **Android**: tigerduck-app-android#915. A debug build takes the site and the token pair
+- **Android**: tigerduck-app-android#915, merged into `dev` on 2026-12-13. A debug build takes the site and the token pair
   over adb (`./moodle app android`), sends every Moodle feature there, and never signs in
   to it. Release builds can't switch. Checked on the emulator: the site is taken, kept at
   each start, and the emulator reaches the site. Looking at the screens needs a school

@@ -74,8 +74,8 @@ may have to allow incoming connections for Docker.
 ### Android (debug builds)
 
 A debug build of the Android app can send every Moodle feature to this server
-(tigerduck-app-android#915; until it is merged into `dev`, build its branch
-`feat/debug-local-moodle`). NTUST signs in through its SSO, which this server doesn't
+(tigerduck-app-android#915, in `dev` since 2026-12-13; build `dev` or any later branch).
+NTUST signs in through its SSO, which this server doesn't
 have, so the app doesn't sign in here at all: it takes the token pair `launch.php` would
 hand it, from `./moodle token <user> --private`. Release builds can't switch.
 
