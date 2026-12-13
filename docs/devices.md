@@ -106,8 +106,8 @@ token), or says the package isn't a debug build or predates the receiver. The re
 the app after saving, so the broadcast's result code means nothing; the setting applies at the
 app's next start. So the command then force-stops the app and starts it again
 (`monkey -p <package> -c android.intent.category.LAUNCHER 1`); `--no-launch` still stops it
-but leaves the start to you. A start it can't make is a warning, not a failure: the setting is
-saved either way. At each
+but leaves the start to you. The start is best effort (`monkey` can report success when Android
+refuses it): if the app doesn't open, open it yourself; the setting is saved either way. At each
 start the app logs `(kept from before)`. `--serial` must name a connected device in the
 `device` state; with several devices connected, name one.
 
@@ -178,7 +178,7 @@ login form instead of NTUST's SSO):
 `curl` testing (`--private` adds the private token):
 
 ```bash
-./moodle token b11307001 | tr -d '\n' | curl -s https://<site address>/webservice/rest/server.php \
+./moodle token b11307001 | tr -d '\n' | curl -q -s https://<site address>/webservice/rest/server.php \
   --data-urlencode wstoken@- -d wsfunction=core_webservice_get_site_info -d moodlewsrestformat=json
 ```
 (Add `--cacert certs/local/ca/rootCA.pem` in local CA mode unless you trusted the CA.) The

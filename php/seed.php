@@ -62,7 +62,8 @@ $usage = "Usage: ./moodle seed [--me=<student ID>] [--term=<code>] [--volume] [-
                  courses under the category tdseed whose shortnames the seed uses, the categories
                  of that tree that are empty then, and every user with an @seed.tigerduck.test
                  email except site admins. Needed when there's no record of what the seed made
-                 (a seed from before the record); with a record, the record is ignored.
+                 (a seed from before the record); with a record, its object ids are
+                 bypassed (its term and saved settings still count).
 ";
 
 [$options, $unrecognized] = cli_get_params(

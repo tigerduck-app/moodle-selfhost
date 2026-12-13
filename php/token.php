@@ -58,6 +58,9 @@ if ($options['private'] && is_siteadmin($user)) {
 }
 
 $without = array_values(array_filter(array_map('trim', explode(',', $options['without']))));
+if ($options['without'] !== '' && !$without) {
+    cli_error('--without needs function names.');
+}
 if ($without) {
     [$token, $privatetoken] = tdmoodle_without_token($user, $service, $without);
 } else {

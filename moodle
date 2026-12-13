@@ -778,7 +778,11 @@ cmd_app() {
   fi
   adb="$(find_adb)" || die "adb not found. Install Android platform-tools or put adb on PATH."
   serial="$(pick_android_serial "$adb" "$serial")" || exit 1
-  "$adb" -s "$serial" shell pm path --user current "$pkg" >/dev/null 2>&1 || die "$pkg isn't installed on $serial. Install a debug build first."
+  # The foreground Android user, as a number: Android 10's pm path can't resolve "current".
+  local auser
+  auser="$("$adb" -s "$serial" shell am get-current-user 2>/dev/null | tr -d '\r' || true)"
+  [[ $auser =~ ^[0-9]+$ ]] || auser=0
+  "$adb" -s "$serial" shell pm path --user "$auser" "$pkg" >/dev/null 2>&1 || die "$pkg isn't installed on $serial. Install a debug build first."
 
   local receiver="$pkg/org.ntust.app.tigerduck.debug.DebugMoodleReceiver" since before
 
@@ -788,7 +792,7 @@ cmd_app() {
     "$adb" -s "$serial" shell am broadcast -a org.ntust.app.tigerduck.debug.CLEAR_MOODLE -n "$receiver" \
       --include-stopped-packages >/dev/null
     wait_for_debug_moodle "$adb" "$serial" "$since" "(NTUST's)" "$before" || debug_moodle_failed "$adb" "$serial" "$since" "$pkg" "Not cleared"
-    restart_app "$adb" "$serial" "$pkg" "$launch"
+    restart_app "$adb" "$serial" "$pkg" "$launch" "$auser"
     note "$pkg on $serial is back on NTUST's Moodle. If it was on a local one, it signed the school account out: sign in again."
     return 0
   fi
@@ -816,7 +820,7 @@ cmd_app() {
   printf '%s\n%s\n' "$token" "$privatetoken" | "$adb" -s "$serial" shell \
     "read -r t && read -r p && am broadcast -a org.ntust.app.tigerduck.debug.SET_MOODLE -n $receiver --include-stopped-packages --es site $WWWROOT --es token \"\$t\" --es privatetoken \"\$p\"" >/dev/null
   wait_for_debug_moodle "$adb" "$serial" "$since" "$ack" "$before" || debug_moodle_failed "$adb" "$serial" "$since" "$pkg" "Not set"
-  restart_app "$adb" "$serial" "$pkg" "$launch"
+  restart_app "$adb" "$serial" "$pkg" "$launch" "$auser"
   note "Done. If the app had another site or token, it signed the school account out: sign in again. Back to NTUST: ./moodle app android --clear"
 }
 
@@ -875,9 +879,9 @@ debug_moodle_failed() {
 
 # Stops the app (the receiver already did, but older builds don't), then starts it again so
 # the new setting applies now, unless --no-launch.
-#   restart_app <adb> <serial> <pkg> <launch: 1 or 0>
+#   restart_app <adb> <serial> <pkg> <launch: 1 or 0> <Android user id>
 restart_app() {
-  "$1" -s "$2" shell am force-stop --user current "$3"
+  "$1" -s "$2" shell am force-stop --user "$5" "$3"
   if [ "$4" = 1 ]; then
     "$1" -s "$2" shell monkey -p "$3" -c android.intent.category.LAUNCHER 1 >/dev/null 2>&1 ||
       warn "Couldn't start $3; open it yourself."
