@@ -146,7 +146,7 @@ Android App 的 debug build 用一行指令就能以 seed 使用者的身分連�
 | `./moodle cron` | 執行一次 Moodle 的排程工作（通知需要它）。 |
 | `./moodle seed [--check] [--volume] [--me=ID] [--term=CODE] [--by-markers]` | 填入測試資料（會換掉先前的 seed）；`--check` 接著用 App 會呼叫的 web service 檢查；`--by-markers` 會移除沒有紀錄的舊 seed。見 [docs/seed.md](docs/seed.md)。 |
 | `./moodle seed --check-only \| --list \| --remove` | 檢查、列出或移除現有的 seed。 |
-| `./moodle app android [--user U] [--serial S] [--fdroid] [--without=F,...] [--no-launch] [--clear]` | 讓 Android App 的 debug build 以 seed 使用者的身分（預設是 seed 的主要學生 `b11307001`，或你用 `--me` 指定的學號）連到這台伺服器，並附上目前提供之憑證的 pin；等到 App 的 log 表示已收到網址，再重新啟動 App（`--no-launch`：不重啟）。`--clear` 改回台科的 Moodle。見 [docs/devices.md](docs/devices.md)。 |
+| `./moodle app android [--user U] [--serial S] [--fdroid] [--without=F,...] [--no-launch] [--clear]` | 讓 Android App 的 debug build 以 seed 使用者的身分（預設是 seed 的主要學生 `b11307001`，或你用 `--me` 指定的學號）連到這台伺服器，該 debug build 不會驗證這個網站的 TLS 憑證；等到 App 的 log 表示已收到網址，再重新啟動 App（`--no-launch`：不重啟）。`--clear` 改回台科的 Moodle。見 [docs/devices.md](docs/devices.md)。 |
 | `./moodle api-check [user]` | 檢查網站有提供 App 和後端用到的每個 Moodle 函式和頁面，並確認 seed 學生的 site info 有列出它們。見 [docs/app-api.md](docs/app-api.md)。 |
 | `./moodle token <username> [--private]` | 印出某個使用者的 `moodle_mobile_app` web service token；`--private` 會加上 private token（自動登入用）。 |
 | `./moodle cert` | 顯示 HTTPS 模式與憑證，以及伺服器目前提供之憑證的 SHA-256 指紋。 |

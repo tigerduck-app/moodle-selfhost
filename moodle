@@ -798,16 +798,6 @@ cmd_app() {
   privatetoken="${pair#* }"
   [ -n "$token" ] && [ "$token" != "$pair" ] || die "token.php printed no token pair for $user."
 
-  # The debug pin: the SHA-256 of the leaf certificate the server serves now (lowercase hex, no
-  # colons). The app trusts that exact leaf for this exact origin when the device doesn't.
-  local served pin="" pinarg=""
-  if served="$(served_cert_sha256)"; then
-    pin="$(printf '%s' "$served" | tr -d ':' | tr 'A-F' 'a-f')"
-    pinarg="--es certsha256 $pin"
-  else
-    warn "Couldn't fetch the certificate $WWWROOT serves, so no pin is sent (the device must trust it: docs/devices.md)."
-  fi
-
   say "Pointing $pkg on $serial at $WWWROOT as $user"
   adb_reverse_if_local "$adb" "$serial"
   since="$(device_log_time "$adb" "$serial")"
@@ -821,10 +811,10 @@ cmd_app() {
   # log line is the acknowledgment: the receiver stops its own process after saving, so the
   # broadcast's result code says nothing.
   printf '%s\n%s\n' "$token" "$privatetoken" | "$adb" -s "$serial" shell \
-    "read -r t; read -r p; am broadcast -a org.ntust.app.tigerduck.debug.SET_MOODLE -n $receiver --include-stopped-packages --es site $WWWROOT --es token \"\$t\" --es privatetoken \"\$p\" $pinarg" >/dev/null
+    "read -r t; read -r p; am broadcast -a org.ntust.app.tigerduck.debug.SET_MOODLE -n $receiver --include-stopped-packages --es site $WWWROOT --es token \"\$t\" --es privatetoken \"\$p\"" >/dev/null
   wait_for_debug_moodle "$adb" "$serial" "$since" "$ack" "$before" || debug_moodle_failed "$adb" "$serial" "$since" "$pkg" "Not set"
   restart_app "$adb" "$serial" "$pkg" "$launch"
-  note "Done${pin:+, with the certificate pin $pin}. Back to NTUST: ./moodle app android --clear"
+  note "Done. Back to NTUST: ./moodle app android --clear"
 }
 
 # The device's clock now, in logcat's -T form ("MM-DD hh:mm:ss.000"), so only newer lines are
@@ -1233,7 +1223,7 @@ Commands
                      --user <username> (default: the seed's main student), --serial <serial>, --fdroid
                      (the F-Droid build), --without=<functions> (a token whose site info leaves
                      them out), --clear (back to NTUST's Moodle), --no-launch (don't start the
-                     app afterwards). Sends a pin of the served certificate (docs/devices.md).
+                     app afterwards). Debug builds don't verify this site's TLS certificate.
   api-check [user]   Check the site offers every web service function and page the apps and
                      backend use (docs/app-api.md), and that site info lists them for a seed
                      student (default: the seed's main student).

@@ -90,7 +90,7 @@ hand it, from `./moodle token <user> --private`. Release builds can't switch.
 It runs `adb reverse` when the site address is `localhost`, then sends the debug-only
 `SET_MOODLE` broadcast straight to the receiver
 (`-n <package>/org.ntust.app.tigerduck.debug.DebugMoodleReceiver --include-stopped-packages`)
-with the site, both tokens and the certificate pin (below). The tokens go to the device on
+with the site and both tokens. The tokens go to the device on
 adb's standard input, so they never appear in this machine's process list (on the device they
 are `am`'s arguments for a moment, which is fine for test tokens on a test device). The
 receiver only takes broadcasts from a sender holding `android.permission.DUMP`, which
@@ -109,22 +109,17 @@ app's next start. So the command then force-stops the app and starts it again
 start the app logs `(kept from before)`. `--serial` must name a connected device in the
 `device` state; with several devices connected, name one.
 
-#### Trusting the certificate
+#### The certificate
 
-The app has to trust the certificate the server serves. Three ways:
+A debug build with a local Moodle set doesn't verify that site's TLS certificate: it accepts
+any certificate for exactly that `https` address and port, so `https` on a bare IP address
+works with no CA and no domain. Only that origin is affected: NTUST, the TigerDuck backend and
+every other host are verified as always, and release builds can't set a local Moodle at all.
+`https` is still required (Moodle only hands out the private token and auto-login keys over
+HTTPS). Behind an HTTP proxy on the device the check sees the proxy's port and fails closed.
 
-- **Local CA** (`TDMOODLE_CERT_MODE=local`): install the CA on the device once with
-  `./moodle trust android --apply` (or the steps `./moodle trust android` prints); the debug
-  build trusts user CAs. Works for every certificate that CA signs, renewals included.
-- **certbot** (`TDMOODLE_CERT_MODE=certbot`): a public Let's Encrypt certificate. Nothing to do.
-- **The debug pin**: `./moodle app android` sends `--es certsha256 <hex>`, the SHA-256 of the
-  leaf certificate the server serves (fetched live with `openssl s_client`, the same value as
-  `./moodle cert` shows, in lowercase without colons). When the device doesn't trust the
-  certificate, a debug build accepts that exact leaf for that exact origin: handy for `https`
-  on a bare IP address. Debug builds only; no other site or certificate is affected. A pinned
-  site's renewed or reissued certificate no longer matches: run `./moodle app android` again,
-  or use "Trust this certificate" in the app's Developer → Moodle backend page. If the command
-  can't fetch the certificate, it says so and sends no pin.
+The local CA (`./moodle trust android --apply`) and certbot are still worth it for the browser,
+the official Moodle app and iOS; the debug build trusts user CAs as well.
 
 What the app still needs from you:
 
