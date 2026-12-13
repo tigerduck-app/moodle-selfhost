@@ -1,39 +1,41 @@
 # moodle-selfhost
 
-A local Moodle for testing TigerDuck (Android, iOS and the backend) against the same
-Moodle version NTUST runs. One command sets it up and starts it in Docker, served over
-HTTPS so the Moodle app login flow and auto-login work as they do on NTUST's site.
+**繁體中文** | [English](README.en.md)
 
-We're students on NTUST Moodle (<https://moodle2.ntust.edu.tw>), not admins, so we can't
-create courses, users or test data there. Here we can.
+本機架設的 Moodle，用來拿 TigerDuck（Android、iOS 與後端）對著和台科一模一樣的 Moodle
+版本做測試。一行指令就會在 Docker 裡建好並啟動，而且走 HTTPS，所以 Moodle App 的登入流程和
+自動登入都會跟在台科的網站上一樣。
 
-> Development only. Don't put this on the internet. See [Security](#security).
+我們在台科 Moodle（<https://moodle2.ntust.edu.tw>）只是學生、不是管理員，沒辦法在上面開課程、
+建使用者或塞測試資料；在這裡都可以。
 
-## NTUST Moodle version
+> 只限開發使用，不要放到網路上。請看[安全性](#安全性)。
 
-| | NTUST, checked 2026-12-13 | This server |
+## 台科 Moodle 的版本
+
+| | 台科（2026-12-13 確認） | 這台伺服器 |
 |---|---|---|
-| `release` | 4.5.15+ (Build: 20261030) | the same |
-| `version` | `2024100715.02` | the same |
-| Branch | `MOODLE_405_STABLE` | commit `c0690bbc` ("weekly release 4.5.15+") |
-| Login | SSO (`auth_oidc`), `typeoflogin=3` | Moodle's own login form, `typeoflogin=3` |
+| `release` | 4.5.15+ (Build: 20261030) | 相同 |
+| `version` | `2024100715.02` | 相同 |
+| 分支 | `MOODLE_405_STABLE` | commit `c0690bbc`（"weekly release 4.5.15+"） |
+| 登入 | SSO（`auth_oidc`），`typeoflogin=3` | Moodle 自己的登入表單，`typeoflogin=3` |
 
-The pinned commits are in [`versions.env`](versions.env).
-[docs/ntust-version.md](docs/ntust-version.md) has how the version was read, how to check it
-again (NTUST usually upgrades during school breaks), and how to follow an upgrade here.
+固定使用的 commit 都寫在 [`versions.env`](versions.env)。
+[docs/ntust-version.md](docs/ntust-version.md) 說明版本是怎麼查到的、要怎麼再查一次（台科通常在
+寒暑假升級），以及台科升級後這裡要怎麼跟上。
 
-## Prerequisites
+## 環境需求
 
-- Docker with Compose v2: Docker Desktop on macOS or Windows, Docker Engine on Linux.
-  On Windows, use WSL2 and clone the repo inside the WSL file system (not `/mnt/c`).
-- git, bash and curl. macOS's bash 3.2 is fine.
-- About 4 GB of disk: the Moodle PHP image is about 2.5 GB, PostgreSQL 0.7 GB, the Moodle
-  source 0.45 GB, plus small images for Caddy, Mailpit and OpenSSL.
-- Free TCP port 8443 on 127.0.0.1 (change it in `moodle.env`).
+- Docker 與 Compose v2：macOS、Windows 用 Docker Desktop，Linux 用 Docker Engine。
+  Windows 請用 WSL2，並把 repo clone 在 WSL 的檔案系統裡（不要放在 `/mnt/c`）。
+- git、bash 和 curl。macOS 內建的 bash 3.2 就可以。
+- 約 4 GB 的磁碟空間：Moodle 的 PHP 映像檔約 2.5 GB、PostgreSQL 0.7 GB、Moodle 原始碼
+  0.45 GB，另外還有 Caddy、Mailpit 和 OpenSSL 的小映像檔。
+- 127.0.0.1 上的 TCP 8443 埠沒被佔用（可在 `moodle.env` 修改）。
 
-Nothing gets installed on your machine: OpenSSL and certbot run in throwaway containers.
+不會在你的電腦上安裝任何東西：OpenSSL 和 certbot 都在用完即丟的容器裡執行。
 
-## Start
+## 開始使用
 
 ```bash
 git clone --recurse-submodules git@github.com:tigerduck-app/moodle-selfhost.git
@@ -41,191 +43,179 @@ cd moodle-selfhost
 ./moodle up
 ```
 
-The first run takes a few minutes. It:
+第一次執行要幾分鐘，它會：
 
-1. creates `moodle.env` from [`moodle.env.example`](moodle.env.example);
-2. fetches the `moodle-docker` submodule and Moodle at NTUST's commit (one commit deep);
-3. writes `moodle-src/config.php` (moodle-docker's template plus HTTPS settings);
-4. makes a local CA and an HTTPS certificate for `localhost`;
-5. starts PostgreSQL, Apache with PHP 8.3, Mailpit and a Caddy HTTPS proxy;
-6. installs Moodle with a random admin password, stored in `secrets/admin-password`;
-7. turns on the settings the apps need, as on NTUST (below).
+1. 從 [`moodle.env.example`](moodle.env.example) 建立 `moodle.env`；
+2. 抓 `moodle-docker` submodule，以及台科那個 commit 的 Moodle（只抓一層）；
+3. 寫好 `moodle-src/config.php`（moodle-docker 的範本加上 HTTPS 設定）；
+4. 建立本機 CA，並簽一張 `localhost` 的 HTTPS 憑證；
+5. 啟動 PostgreSQL、Apache + PHP 8.3、Mailpit 和 Caddy HTTPS proxy；
+6. 用隨機的管理員密碼安裝 Moodle，密碼存在 `secrets/admin-password`；
+7. 開啟 App 需要的設定，跟台科一樣（見下方）。
 
-Then open <https://localhost:8443> and log in as `admin` with the password from
-`secrets/admin-password`. Your browser warns about the certificate until you trust the
-local CA: run `./moodle trust` and follow the steps for your system.
+接著打開 <https://localhost:8443>，用 `admin` 和 `secrets/admin-password` 裡的密碼登入。
+在你信任本機 CA 之前，瀏覽器會跳出憑證警告：執行 `./moodle trust`，照著你系統的步驟做。
 
-Later runs of `./moodle up` just start the containers. `./moodle status` shows the
-address, login, certificate and device setup at any time.
+之後再跑 `./moodle up` 只會啟動容器。隨時可以用 `./moodle status` 查看網址、登入資訊、
+憑證與裝置設定。
 
-### Settings applied after install
+### 安裝後套用的設定
 
-| Setting | Value | Why |
+| 設定 | 值 | 原因 |
 |---|---|---|
-| `enablewebservices` | 1 | as on NTUST |
-| `enablemobilewebservice` | 1 | as on NTUST; also enables the `moodle_mobile_app` service, the REST protocol and `webservice/rest:use` for users |
-| `tool_mobile` `typeoflogin` | 3 | as on NTUST: the app logs in through an embedded browser and `launch.php` |
-| `tool_mobile` `autologinmintimebetweenreq` | 60 | NTUST uses the default 360 s; shorter makes testing faster |
-| `timezone` | Asia/Taipei | as on NTUST |
-| `lang`, `autolang`, `langmenu` | zh_tw, 1, 1 | as on NTUST (its public config); the `zh_tw` pack comes from download.moodle.org. `TDMOODLE_LANGS` / `TDMOODLE_LANG` in `moodle.env` |
-| `theme` | moove | as on NTUST; moove 4.5.2 is fetched into `moodle-src/theme/moove` at the commit in `versions.env`. `TDMOODLE_THEME=boost` for Moodle's default |
+| `enablewebservices` | 1 | 跟台科一樣 |
+| `enablemobilewebservice` | 1 | 跟台科一樣；同時會開啟 `moodle_mobile_app` 服務、REST 協定，以及使用者的 `webservice/rest:use` |
+| `tool_mobile` `typeoflogin` | 3 | 跟台科一樣：App 透過內嵌瀏覽器和 `launch.php` 登入 |
+| `tool_mobile` `autologinmintimebetweenreq` | 60 | 台科用預設的 360 秒；改短一點測試比較快 |
+| `timezone` | Asia/Taipei | 跟台科一樣 |
+| `lang`、`autolang`、`langmenu` | zh_tw、1、1 | 跟台科一樣（從它的公開設定得知）；`zh_tw` 語言包從 download.moodle.org 下載。可用 `moodle.env` 的 `TDMOODLE_LANGS` / `TDMOODLE_LANG` 調整 |
+| `theme` | moove | 跟台科一樣；moove 4.5.2 會依 `versions.env` 的 commit 抓到 `moodle-src/theme/moove`。設 `TDMOODLE_THEME=boost` 可改回 Moodle 預設主題 |
 
-The language and theme rows are applied on every `./moodle up`, so a change in `moodle.env`
-takes effect at the next start.
+語言和主題這兩列每次 `./moodle up` 都會套用，所以改了 `moodle.env` 之後，下次啟動就會生效。
 
-**Login differs from NTUST.** NTUST logs in through SSO (`auth_oidc` and the school's SSO
-server). This server uses Moodle's own login form, so the apps' SSO automation doesn't
-apply. App testing starts at the `launch.php` step: open
-`https://localhost:8443/admin/tool/mobile/launch.php?service=moodle_mobile_app&passport=<n>&urlscheme=moodlemobile`,
-log in with the form, and Moodle redirects to `moodlemobile://token=…` as on NTUST.
+**登入方式和台科不同。** 台科透過 SSO（`auth_oidc` 加上學校的 SSO 伺服器）登入；這台伺服器用
+Moodle 自己的登入表單，所以 App 的 SSO 自動登入流程用不到。測試 App 時從 `launch.php` 這一步
+開始：打開
+`https://localhost:8443/admin/tool/mobile/launch.php?service=moodle_mobile_app&passport=<n>&urlscheme=moodlemobile`，
+用表單登入，Moodle 就會像在台科一樣轉址到 `moodlemobile://token=…`。
 
-Test with **non-admin users**: Moodle leaves the private token out of the `launch.php`
-redirect for site admins and refuses them auto-login keys. `./moodle seed` makes them (see
-[Test data](#test-data)); you can also add users as `admin` in Site administration > Users >
-Add a new user. `./moodle token <username>` prints a web service token for a user, for
-backend or `curl` testing; `--private` adds the private token.
+請用**非管理員**的使用者測試：對網站管理員，Moodle 不會在 `launch.php` 的轉址裡附上 private
+token，也不給自動登入金鑰。`./moodle seed` 會建好這些使用者（見[測試資料](#測試資料)）；也可以用
+`admin` 到「網站管理 > 用戶 > 新增使用者」自己加。`./moodle token <username>` 會印出某個使用者的
+web service token，方便測後端或用 `curl` 測試；加上 `--private` 會一併印出 private token。
 
-## Test data
+## 測試資料
 
 ```bash
-./moodle seed          # users, terms, courses and activities; re-running replaces them
-./moodle seed --check  # then check them through the apps' web service calls
+./moodle seed          # 使用者、學期、課程和活動；重跑會整批換掉
+./moodle seed --check  # 接著用 App 會呼叫的 web service 檢查一遍
 ```
 
-The seed makes non-admin students, a TA and a teacher with NTUST-style names and ID numbers,
-this term's courses plus shells, other terms and enrolment edge cases, and assignments,
-forums, materials and grades in the states the apps branch on. Sign in as `b11307001`
-(`B11307001 @ 王小明`) with the password in `secrets/seed-password`. Dates are relative to
-the moment you seed. [docs/seed.md](docs/seed.md) lists every case, the options (`--me`,
-`--term`, `--volume`, `--remove`) and what Moodle 4.5 actually returns for each.
+seed 會建立非管理員的學生、一位助教和一位老師，姓名和學號都仿照台科的格式；還有本學期的課程
+加上空殼課程、其他學期、各種選課邊界情況，以及處在 App 會分流處理之各種狀態的作業、討論區、教材
+和成績。用 `b11307001`（`B11307001 @ 王小明`）和 `secrets/seed-password` 裡的密碼登入。日期都是
+以你執行 seed 的當下為準。[docs/seed.md](docs/seed.md) 列出每一種情況、各個選項（`--me`、
+`--term`、`--volume`、`--remove`），以及 Moodle 4.5 對每種情況實際回傳什麼。
 
 ## HTTPS
 
-Moodle must run over HTTPS for the apps: `tool_mobile_get_autologin_key` throws
-`httpsrequired` otherwise, and `launch.php` sends the private token only over HTTPS. A
-Caddy proxy serves HTTPS on port 8443 and forwards to moodle-docker's Apache; Moodle runs
-with `$CFG->sslproxy = true`.
+App 需要 Moodle 跑在 HTTPS 上：否則 `tool_mobile_get_autologin_key` 會丟出 `httpsrequired`，
+而 `launch.php` 也只會透過 HTTPS 送出 private token。Caddy proxy 在 8443 埠提供 HTTPS，再轉給
+moodle-docker 的 Apache；Moodle 以 `$CFG->sslproxy = true` 執行。
 
-Two certificate modes, set with `TDMOODLE_CERT_MODE` in `moodle.env`:
+憑證有兩種模式，用 `moodle.env` 的 `TDMOODLE_CERT_MODE` 設定：
 
-- **`local`** (default): a CA made on your machine signs a certificate for `localhost`,
-  `127.0.0.1`, `::1`, `TDMOODLE_HOST` and any `TDMOODLE_CERT_EXTRA_NAMES`. Each device
-  trusts the CA once (`./moodle trust`). The CA survives certificate renewals and
-  `./moodle reset`. You can reuse an mkcert CA you already trust.
-- **`certbot`**: a real Let's Encrypt certificate for a domain you own, such as
-  `moodle.dev.example.com`, through a DNS-01 challenge. The DNS record can point at
-  `127.0.0.1` or your LAN IP, and phones trust it with no setup. Run
-  `./moodle cert certbot`.
+- **`local`**（預設）：在你電腦上建立的 CA，替 `localhost`、`127.0.0.1`、`::1`、`TDMOODLE_HOST`
+  和 `TDMOODLE_CERT_EXTRA_NAMES` 裡的名稱簽發憑證。每台裝置信任這個 CA 一次就好
+  （`./moodle trust`）。憑證更新或 `./moodle reset` 之後 CA 都還在。也可以沿用你已經信任的
+  mkcert CA。
+- **`certbot`**：用 DNS-01 驗證，替你自己的網域（例如 `moodle.dev.example.com`）申請正式的
+  Let's Encrypt 憑證。DNS 紀錄可以指向 `127.0.0.1` 或你的區網 IP，手機不用任何設定就會信任。
+  執行 `./moodle cert certbot`。
 
-Details, DNS plugins, renewal and caveats: [docs/https.md](docs/https.md).
+細節、DNS 外掛、續期和注意事項：[docs/https.md](docs/https.md)。
 
-## Devices
+## 裝置
 
-The site address (wwwroot) must be exactly the address the device opens: Moodle redirects
-any other host name or port to it. The default `https://localhost:8443` works on:
+網站網址（wwwroot）必須和裝置打開的網址一模一樣：其他主機名稱或連接埠，Moodle 都會轉址回
+wwwroot。預設的 `https://localhost:8443` 可以用在：
 
-| Where | How |
+| 在哪裡 | 怎麼做 |
 |---|---|
-| Browser on this machine | open <https://localhost:8443> |
-| iOS simulator | open <https://localhost:8443>: the simulator shares the Mac's network. Trust the CA: `./moodle trust ios --apply` |
-| Android emulator | `adb -s emulator-5554 reverse tcp:8443 tcp:8443`, then open <https://localhost:8443>. Trust the CA: `./moodle trust android` |
-| Android phone over USB | the same `adb reverse` with the phone's serial |
-| iPhone, or Android over Wi-Fi | needs the LAN: see [docs/devices.md](docs/devices.md) |
+| 這台電腦的瀏覽器 | 打開 <https://localhost:8443> |
+| iOS 模擬器 | 打開 <https://localhost:8443>：模擬器和 Mac 共用網路。信任 CA：`./moodle trust ios --apply` |
+| Android 模擬器 | `adb -s emulator-5554 reverse tcp:8443 tcp:8443`，再打開 <https://localhost:8443>。信任 CA：`./moodle trust android` |
+| 用 USB 連接的 Android 手機 | 一樣用 `adb reverse`，換成手機的序號 |
+| iPhone，或透過 Wi-Fi 的 Android | 需要走區網：見 [docs/devices.md](docs/devices.md) |
 
-A debug build of the Android app points at this server with one command, as a seed user:
-`./moodle app android` (back to NTUST: `--clear`). It needs a school account signed in and
-the seeded course numbers on the class table; see
-[docs/devices.md](docs/devices.md#android-debug-builds). The iOS app has no such switch yet
-(tigerduck-app#1148).
+Android App 的 debug build 用一行指令就能以 seed 使用者的身分連到這台伺服器：
+`./moodle app android`（改回台科：`--clear`）。它需要已登入學校帳號，而且課表上要有 seed 的
+課號；詳見 [docs/devices.md](docs/devices.md#android-debug-builds)。iOS App 目前還沒有這個開關
+（tigerduck-app#1148）。
 
-## Commands
+## 指令
 
-| Command | What it does |
+| 指令 | 用途 |
 |---|---|
-| `./moodle up` | Set up (first run) and start. Safe to run again. |
-| `./moodle down` | Stop and remove the containers. Data stays. |
-| `./moodle reset [--yes]` | Delete the containers, database and Moodle files. Asks first unless `--yes`. Code, settings, certificates and the admin password stay. |
-| `./moodle status` (or `info`) | Address, admin login, HTTPS mode and certificate, mail inbox, device setup. |
-| `./moodle logs [service]` | Follow the logs of `proxy`, `webserver`, `db` or `mailpit`. |
-| `./moodle shell` | Bash in the webserver container, in the Moodle folder. |
-| `./moodle cron` | Run Moodle's scheduled tasks once (notifications need this). |
-| `./moodle seed [--check] [--volume] [--me=ID] [--term=CODE] [--by-markers]` | Fill the site with test data (replaces an earlier seed); `--check` then checks it through the apps' web service calls; `--by-markers` removes an unrecorded earlier seed. See [docs/seed.md](docs/seed.md). |
-| `./moodle seed --check-only \| --list \| --remove` | Check, list or remove the existing seed. |
-| `./moodle app android [--user U] [--serial S] [--fdroid] [--without=F,...] [--no-launch] [--clear]` | Point a debug build of the Android app at this server as a seed user (default: the seed's main student, `b11307001` or your `--me` ID), with a pin of the served certificate; wait for the app's log line that it took the site, then restart it (`--no-launch`: don't). `--clear` goes back to NTUST's Moodle. See [docs/devices.md](docs/devices.md). |
-| `./moodle api-check [user]` | Check the site offers every Moodle function and page the apps and backend use, and that site info lists them for a seed student. See [docs/app-api.md](docs/app-api.md). |
-| `./moodle token <username> [--private]` | Print a `moodle_mobile_app` web service token for a user; `--private` adds the private token (for auto-login). |
-| `./moodle cert` | Show the HTTPS mode and certificate, and the SHA-256 fingerprint of the certificate the server serves now. |
-| `./moodle cert local [--force]` | Switch to the local CA; `--force` reissues the certificate. |
-| `./moodle cert certbot [--staging] [--dry-run] [--force] [--print]` | Get a Let's Encrypt certificate and switch to it. |
-| `./moodle cert renew [--force] [--dry-run]` | Renew the certificate of the current mode. |
-| `./moodle trust [macos\|linux\|android\|ios] [--apply] [--serial S]` | How to trust the local CA; `--apply` does it for an Android device or the booted iOS simulator. |
-| `./moodle compose <args>` | `docker compose` with this project's files, e.g. `./moodle compose ps`. |
+| `./moodle up` | 建置（第一次執行時）並啟動。重複執行也沒問題。 |
+| `./moodle down` | 停止並移除容器。資料會保留。 |
+| `./moodle reset [--yes]` | 刪除容器、資料庫和 Moodle 檔案。沒加 `--yes` 會先確認。程式碼、設定、憑證和管理員密碼都會保留。 |
+| `./moodle status`（或 `info`） | 網址、管理員登入、HTTPS 模式與憑證、郵件收件匣、裝置設定。 |
+| `./moodle logs [service]` | 持續顯示 `proxy`、`webserver`、`db` 或 `mailpit` 的 log。 |
+| `./moodle shell` | 在 webserver 容器的 Moodle 資料夾開一個 bash。 |
+| `./moodle cron` | 執行一次 Moodle 的排程工作（通知需要它）。 |
+| `./moodle seed [--check] [--volume] [--me=ID] [--term=CODE] [--by-markers]` | 填入測試資料（會換掉先前的 seed）；`--check` 接著用 App 會呼叫的 web service 檢查；`--by-markers` 會移除沒有紀錄的舊 seed。見 [docs/seed.md](docs/seed.md)。 |
+| `./moodle seed --check-only \| --list \| --remove` | 檢查、列出或移除現有的 seed。 |
+| `./moodle app android [--user U] [--serial S] [--fdroid] [--without=F,...] [--no-launch] [--clear]` | 讓 Android App 的 debug build 以 seed 使用者的身分（預設是 seed 的主要學生 `b11307001`，或你用 `--me` 指定的學號）連到這台伺服器，並附上目前提供之憑證的 pin；等到 App 的 log 表示已收到網址，再重新啟動 App（`--no-launch`：不重啟）。`--clear` 改回台科的 Moodle。見 [docs/devices.md](docs/devices.md)。 |
+| `./moodle api-check [user]` | 檢查網站有提供 App 和後端用到的每個 Moodle 函式和頁面，並確認 seed 學生的 site info 有列出它們。見 [docs/app-api.md](docs/app-api.md)。 |
+| `./moodle token <username> [--private]` | 印出某個使用者的 `moodle_mobile_app` web service token；`--private` 會加上 private token（自動登入用）。 |
+| `./moodle cert` | 顯示 HTTPS 模式與憑證，以及伺服器目前提供之憑證的 SHA-256 指紋。 |
+| `./moodle cert local [--force]` | 切換到本機 CA；`--force` 會重新簽發憑證。 |
+| `./moodle cert certbot [--staging] [--dry-run] [--force] [--print]` | 申請 Let's Encrypt 憑證並切換過去。 |
+| `./moodle cert renew [--force] [--dry-run]` | 續期目前模式的憑證。 |
+| `./moodle trust [macos\|linux\|android\|ios] [--apply] [--serial S]` | 說明如何信任本機 CA；`--apply` 會直接替 Android 裝置或已開機的 iOS 模擬器設定好。 |
+| `./moodle compose <args>` | 用這個專案的設定檔執行 `docker compose`，例如 `./moodle compose ps`。 |
 
-Caught email (password resets, notifications) shows up in Mailpit at
-<https://localhost:8443/_/mail/>.
+攔下來的信件（重設密碼、通知）會出現在 Mailpit：<https://localhost:8443/_/mail/>。
 
-## Layout
+## 目錄結構
 
 ```
-moodle                  the CLI
-versions.env            pinned Moodle commit and image tags
-moodle.env.example      settings template; your copy is moodle.env (gitignored)
-compose/tdmoodle.yml    compose override: Caddy proxy, named volumes
-compose/Caddyfile       the HTTPS proxy
-lib/config-block.php    what ./moodle adds to moodle-docker's config template
-lib/local-cert.sh       makes the local CA and certificate (runs in an OpenSSL container)
-php/                    PHP CLI helpers run inside the webserver container
-php/seed.php, php/seed/ the test data seed and its check, by area
-php/app-functions.php   the Moodle functions the apps call (api-check and the seed's check)
-moodle-docker/          moodlehq/moodle-docker, a git submodule (never edited)
-docs/                   HTTPS, devices, NTUST version, test data, roadmap
-moodle-src/             Moodle source (gitignored, fetched by ./moodle up)
-certs/ secrets/ .state/ certificates, admin and seed passwords, state (gitignored)
+moodle                  CLI 本體
+versions.env            固定的 Moodle commit 與映像檔版本
+moodle.env.example      設定範本；你的設定檔是 moodle.env（gitignored）
+compose/tdmoodle.yml    compose 覆寫檔：Caddy proxy、具名 volume
+compose/Caddyfile       HTTPS proxy
+lib/config-block.php    ./moodle 加進 moodle-docker 設定範本的內容
+lib/local-cert.sh       建立本機 CA 與憑證（在 OpenSSL 容器裡執行）
+php/                    在 webserver 容器裡執行的 PHP CLI 工具
+php/seed.php, php/seed/ 測試資料 seed 與它的檢查，依功能分檔
+php/app-functions.php   App 會呼叫的 Moodle 函式（api-check 和 seed 的檢查共用）
+moodle-docker/          moodlehq/moodle-docker，git submodule（從不修改）
+docs/                   HTTPS、裝置、台科版本、測試資料、roadmap（英文）
+moodle-src/             Moodle 原始碼（gitignored，由 ./moodle up 抓取）
+certs/ secrets/ .state/ 憑證、管理員與 seed 密碼、狀態（gitignored）
 ```
 
-`./moodle` calls moodle-docker's own `bin/moodle-docker-compose` and adds
-`-f compose/tdmoodle.yml`, so the submodule stays untouched. Docker objects are named
-`tigerduck-moodle-*`: containers `tigerduck-moodle-{proxy,webserver,db,mailpit}-1`, volumes
-`tigerduck-moodle_dbdata` and `tigerduck-moodle_moodledata`.
+`./moodle` 會呼叫 moodle-docker 自己的 `bin/moodle-docker-compose`，再加上
+`-f compose/tdmoodle.yml`，所以 submodule 完全不用動。Docker 物件都以 `tigerduck-moodle-*`
+命名：容器是 `tigerduck-moodle-{proxy,webserver,db,mailpit}-1`，volume 是
+`tigerduck-moodle_dbdata` 和 `tigerduck-moodle_moodledata`。
 
-The source folder is `moodle-src/`, not `moodle/`, because the CLI is the file `moodle`.
+原始碼資料夾叫 `moodle-src/` 而不是 `moodle/`，因為 CLI 本身就是名為 `moodle` 的檔案。
 
-## Troubleshooting
+## 疑難排解
 
-- **`port is already allocated`**: something else uses 8443. Set `TDMOODLE_HTTPS_PORT` in
-  `moodle.env`, then `./moodle up`.
-- **The browser redirects to another address, or loops**: you opened the site under a
-  different name or port than the site address. Use the address from `./moodle status`,
-  or change `TDMOODLE_HOST` / `TDMOODLE_HTTPS_PORT` and run `./moodle up` (it reissues the
-  certificate and purges Moodle's caches).
-- **Certificate warning**: trust the CA (`./moodle trust`). After changing
-  `TDMOODLE_HOST` or `TDMOODLE_CERT_EXTRA_NAMES`, `./moodle up` reissues the certificate
-  with the same CA. Android apps also need the debug network security config.
-- **`httpsrequired` or no private token**: you're not on the `https://` site address, or
-  the user is a site admin.
-- **`apprequired` from `tool_mobile_get_autologin_key`**: the request lacks a Moodle app
-  user agent (it must contain `MoodleMobile`).
-- **`autologinkeygenerationlockout`**: one key per user per 60 seconds.
-- **The install failed**: read `.state/install.log`. If it says the tables already exist,
-  run `./moodle reset` and `./moodle up`.
-- **`moodle-docker/` is empty**: you cloned without `--recurse-submodules`;
-  `./moodle up` fetches it, or run `git submodule update --init`.
-- **Logs**: `./moodle logs webserver` (Apache and PHP), `./moodle logs proxy` (Caddy).
-- **Start over**: `./moodle reset --yes && ./moodle up`.
+- **`port is already allocated`**：8443 被別的程式佔用了。在 `moodle.env` 設定
+  `TDMOODLE_HTTPS_PORT`，再執行 `./moodle up`。
+- **瀏覽器被轉到別的網址，或一直轉址**：你用的主機名稱或連接埠和網站網址不一樣。請用
+  `./moodle status` 顯示的網址，或修改 `TDMOODLE_HOST` / `TDMOODLE_HTTPS_PORT` 後執行
+  `./moodle up`（它會重新簽發憑證並清除 Moodle 的快取）。
+- **憑證警告**：信任 CA（`./moodle trust`）。修改 `TDMOODLE_HOST` 或
+  `TDMOODLE_CERT_EXTRA_NAMES` 之後，`./moodle up` 會用同一個 CA 重新簽發憑證。Android App
+  另外需要 debug 的 network security config。
+- **`httpsrequired` 或拿不到 private token**：你不是透過 `https://` 的網站網址連線，或該使用者
+  是網站管理員。
+- **`tool_mobile_get_autologin_key` 回傳 `apprequired`**：請求缺少 Moodle App 的 user agent
+  （必須包含 `MoodleMobile`）。
+- **`autologinkeygenerationlockout`**：每個使用者每 60 秒只能拿一把金鑰。
+- **安裝失敗**：看 `.state/install.log`。如果說資料表已經存在，執行 `./moodle reset` 再
+  `./moodle up`。
+- **`moodle-docker/` 是空的**：clone 時沒加 `--recurse-submodules`；`./moodle up` 會自動抓，
+  或執行 `git submodule update --init`。
+- **Log**：`./moodle logs webserver`（Apache 和 PHP）、`./moodle logs proxy`（Caddy）。
+- **從頭來過**：`./moodle reset --yes && ./moodle up`。
 
-## Security
+## 安全性
 
-- **Development only.** moodle-docker uses a well-known database password
-  (`moodle` / `m@0dl3ing`); the database isn't published to the host, but don't expose
-  this setup to networks you don't trust.
-- **Bound to 127.0.0.1 by default.** Only this machine can connect. If you set
-  `TDMOODLE_BIND=0.0.0.0` for a phone on Wi-Fi, set it back to `127.0.0.1` and run
-  `./moodle up` when you're done.
-- **The admin password** is random, in `secrets/admin-password` (gitignored, mode 600). So is
-  the seed users' shared password, in `secrets/seed-password`.
-- **The local CA key** (`certs/local/ca/rootCA-key.pem`) can sign certificates every
-  device that trusts the CA will accept. Keep it on your machine, never commit or share
-  it, and remove the CA from devices you stop testing with.
-- **Don't put NTUST data here**: no real tokens, users or responses from NTUST's Moodle.
-- Moodle 4.5 gets security fixes until 4 Oct 2027. This server stays on NTUST's build on
-  purpose, so it lacks fixes NTUST also lacks.
+- **只限開發使用。** moodle-docker 用的是公開周知的資料庫密碼（`moodle` / `m@0dl3ing`）；
+  資料庫沒有對外開放到主機上，但還是不要把這套環境暴露在你不信任的網路上。
+- **預設只綁定 127.0.0.1。** 只有這台電腦連得到。如果為了讓手機透過 Wi-Fi 連線而設定
+  `TDMOODLE_BIND=0.0.0.0`，用完請改回 `127.0.0.1` 並執行 `./moodle up`。
+- **管理員密碼**是隨機產生的，存在 `secrets/admin-password`（gitignored，權限 600）。seed
+  使用者共用的密碼也一樣，存在 `secrets/seed-password`。
+- **本機 CA 的私鑰**（`certs/local/ca/rootCA-key.pem`）簽出的憑證，所有信任這個 CA 的裝置都會
+  接受。只留在你自己的電腦上，絕對不要 commit 或分享，不再用來測試的裝置請把 CA 移除。
+- **不要把台科的資料放進來**：不要放來自台科 Moodle 的真實 token、使用者或回應內容。
+- Moodle 4.5 的安全性更新到 2027 年 10 月 4 日為止。這台伺服器刻意停在台科的版本，所以台科
+  缺少的修補，這裡也一樣缺。

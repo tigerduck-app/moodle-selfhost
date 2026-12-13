@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # ./moodle: run a local Moodle at NTUST's version, over HTTPS, with Docker.
-# Run ./moodle help for the commands, and see README.md.
+# Run ./moodle help for the commands, and see README.md (zh-TW) or README.en.md.
 #
 # Written for bash 3.2 (macOS), so no associative arrays and no ${x,,}. Also runs on Linux
 # and on Windows inside WSL2.
@@ -130,7 +130,7 @@ set_setting() {
 # Tools and docker compose
 
 check_docker() {
-  command -v docker >/dev/null 2>&1 || die "Docker is not installed. See README.md, Prerequisites."
+  command -v docker >/dev/null 2>&1 || die "Docker is not installed. See README.en.md, Prerequisites (README.md in Traditional Chinese)."
   docker info >/dev/null 2>&1 || die "Docker is not running. Start Docker Desktop (or the Docker service) and try again."
   local ver major
   ver="$(docker compose version --short 2>/dev/null || true)"
@@ -549,7 +549,7 @@ install_site() {
   note "$(tail -n 1 "$log")"
 }
 
-# NTUST-like settings (see README.md, "NTUST Moodle"), applied after a fresh install.
+# NTUST-like settings (see README.en.md, "Settings applied after install"), applied after a fresh install.
 configure_site() {
   say "Applying NTUST-like settings"
   # Web services, the moodle_mobile_app service, REST and webservice/rest:use. cfg.php
@@ -1254,7 +1254,7 @@ Commands
   compose <args>     Run docker compose with this project's files, e.g. ./moodle compose ps
   help               This help.
 
-See README.md and docs/ for details.
+See README.md (Traditional Chinese) or README.en.md (English), and docs/, for details.
 EOF
 }
 

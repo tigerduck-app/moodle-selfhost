@@ -79,7 +79,7 @@ All seed users are non-admins with manual accounts and the same password, stored
 ./moodle token b11307001 --private  # token and private token (what launch.php gives the app)
 ```
 
-For the app login flow, open `launch.php` as in the [README](../README.md#settings-applied-after-install)
+For the app login flow, open `launch.php` as in the [README](../README.en.md#settings-applied-after-install)
 and sign in with the username and the seed password.
 
 | Key | Username | Full name | ID number | Time zone | Notes |
