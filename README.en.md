@@ -136,8 +136,9 @@ any other host name or port to it. The default `https://localhost:8443` works on
 | iPhone, or Android over Wi-Fi | needs the LAN: see [docs/devices.md](docs/devices.md) |
 
 A debug build of the Android app points at this server with one command, as a seed user:
-`./moodle app android` (back to NTUST: `--clear`). It needs a school account signed in and
-the seeded course numbers on the class table; see
+`./moodle app android` (back to NTUST: `--clear`). It needs a school account signed in (a
+switch signs it out, so switch first, then sign in) and the seeded course numbers on the class
+table; see
 [docs/devices.md](docs/devices.md#android-debug-builds). The iOS app has no such switch yet
 (tigerduck-app#1148).
 
@@ -215,7 +216,9 @@ The source folder is `moodle-src/`, not `moodle/`, because the CLI is the file `
   browser and reopens `launch.php`. Serve the site on 443: set `TDMOODLE_HTTPS_PORT=443` in
   `moodle.env`, run `./moodle up`, and add the site in the app without a port. TigerDuck's own
   apps work on any port. With `localhost`, 443 needs `adb reverse tcp:443`, which a non-root
-  Android device may refuse; a LAN name (docs/devices.md) needs no `adb reverse`.
+  Android device may refuse; a LAN name (docs/devices.md) needs no `adb reverse`. On Android
+  the official app trusts only system CAs, so it needs a certbot certificate there; the local
+  CA works on iOS once it is installed and fully trusted.
 - **The install failed**: read `.state/install.log`. If it says the tables already exist,
   run `./moodle reset` and `./moodle up`.
 - **`moodle-docker/` is empty**: you cloned without `--recurse-submodules`;

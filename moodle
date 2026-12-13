@@ -786,7 +786,7 @@ cmd_app() {
       --include-stopped-packages >/dev/null
     wait_for_debug_moodle "$adb" "$serial" "$since" "(NTUST's)" "$before" || debug_moodle_failed "$adb" "$serial" "$since" "$pkg" "Not cleared"
     restart_app "$adb" "$serial" "$pkg" "$launch"
-    note "$pkg on $serial is back on NTUST's Moodle."
+    note "$pkg on $serial is back on NTUST's Moodle. If it was on a local one, it signed the school account out: sign in again."
     return 0
   fi
 
@@ -814,7 +814,7 @@ cmd_app() {
     "read -r t; read -r p; am broadcast -a org.ntust.app.tigerduck.debug.SET_MOODLE -n $receiver --include-stopped-packages --es site $WWWROOT --es token \"\$t\" --es privatetoken \"\$p\"" >/dev/null
   wait_for_debug_moodle "$adb" "$serial" "$since" "$ack" "$before" || debug_moodle_failed "$adb" "$serial" "$since" "$pkg" "Not set"
   restart_app "$adb" "$serial" "$pkg" "$launch"
-  note "Done. Back to NTUST: ./moodle app android --clear"
+  note "Done. If the app was on another site, it signed the school account out: sign in again. Back to NTUST: ./moodle app android --clear"
 }
 
 # The device's clock now, in logcat's -T form ("MM-DD hh:mm:ss.000"), so only newer lines are
@@ -852,14 +852,20 @@ wait_for_debug_moodle() {
 }
 
 # No acknowledgment: shows the receiver's lines that did arrive (e.g. "ignoring SET_MOODLE" or
-# "could not keep"), or says the build has no receiver, then dies.
+# "could not keep"), or says the build has no receiver, then dies. The "(kept from before)" line
+# the app logs at each start isn't an answer: the broadcast may have started the app, and the
+# receiver's line can still be on its way.
 #   debug_moodle_failed <adb> <serial> <since> <pkg> <what>
 debug_moodle_failed() {
-  local lines
-  lines="$(debug_moodle_log "$1" "$2" "$3")"
+  local all lines
+  all="$(debug_moodle_log "$1" "$2" "$3")"
+  lines="$(printf '%s\n' "$all" | grep -vF -- '(kept from before)' || true)"
   if [ -n "$lines" ]; then
     printf 'The app logged (tag DebugMoodle):\n%s\n' "$lines" >&2
     die "$5: the debug build of $4 on $2 answered but didn't take it (above)."
+  fi
+  if [ -n "$all" ]; then
+    die "$5: the debug build of $4 on $2 started but its receiver didn't answer within 5 seconds. Run the command again."
   fi
   die "$5: the debug build of $4 on $2 didn't acknowledge it (no DebugMoodle line): it isn't a debug build, or it predates DebugMoodleReceiver. Install a current debug build."
 }
@@ -980,7 +986,9 @@ cmd_cert() {
         echo "Cert: $(cert_summary)"
       fi
       local served
-      if served="$(served_cert_sha256)"; then
+      if ! command -v openssl >/dev/null 2>&1; then
+        echo "Served at $WWWROOT: openssl isn't installed here, so the served certificate can't be read"
+      elif served="$(served_cert_sha256)"; then
         echo "Served at $WWWROOT, SHA-256: $served"
       else
         echo "Served at $WWWROOT: couldn't fetch the certificate (is the server up? ./moodle up)"
@@ -1074,8 +1082,12 @@ adb_reverse_if_local() {
   local adb="$1" serial="$2"
   if [ "$HOST" = localhost ] || [ "$HOST" = 127.0.0.1 ]; then
     # Below 1024 the device side needs root (adbd on a production build has none).
+    local hint=""
+    if [ "$PORT" -lt 1024 ] 2>/dev/null; then
+      hint=" (a port below 1024 needs root on the device: run \`adb -s $serial root\` first, which works on an emulator image without Google Play or a rooted phone)"
+    fi
     "$adb" -s "$serial" reverse "tcp:$PORT" "tcp:$PORT" >/dev/null \
-      || die "adb reverse tcp:$PORT failed on $serial (a port below 1024 needs a rooted device or emulator image). Use a LAN name for the site instead: docs/devices.md."
+      || die "adb reverse tcp:$PORT failed on $serial$hint. Use a LAN name for the site instead: docs/devices.md."
     note "adb reverse tcp:$PORT tcp:$PORT"
   else
     note "Skipped adb reverse: the site address uses $HOST, not localhost."

@@ -130,9 +130,9 @@ wwwroot。預設的 `https://localhost:8443` 可以用在：
 | iPhone，或透過 Wi-Fi 的 Android | 需要走區網：見 [docs/devices.md](docs/devices.md) |
 
 Android App 的 debug build 用一行指令就能以 seed 使用者的身分連到這台伺服器：
-`./moodle app android`（改回台科：`--clear`）。它需要已登入學校帳號，而且課表上要有 seed 的
-課號；詳見 [docs/devices.md](docs/devices.md#android-debug-builds)。iOS App 目前還沒有這個開關
-（tigerduck-app#1148）。
+`./moodle app android`（改回台科：`--clear`）。它需要已登入學校帳號（切換網站會登出學校帳號，
+所以先切換再登入），而且課表上要有 seed 的課號；詳見
+[docs/devices.md](docs/devices.md#android-debug-builds)。iOS App 目前還沒有這個開關（tigerduck-app#1148）。
 
 ## 指令
 
@@ -205,7 +205,8 @@ certs/ secrets/ .state/ 憑證、管理員與 seed 密碼、狀態（gitignored�
   於是把頁面丟給系統瀏覽器，再重開 `launch.php`。請讓網站跑在 443：在 `moodle.env` 設定
   `TDMOODLE_HTTPS_PORT=443`，執行 `./moodle up`，然後在 App 裡加入不含連接埠的網址。TigerDuck
   自己的 App 用任何連接埠都沒問題。用 `localhost` 時，443 需要 `adb reverse tcp:443`，沒有 root
-  的 Android 裝置可能會拒絕；改用區網網域名稱（docs/devices.md）就不需要 `adb reverse`。
+  的 Android 裝置可能會拒絕；改用區網網域名稱（docs/devices.md）就不需要 `adb reverse`。官方 App
+  在 Android 上只信任系統 CA，所以要用 certbot 的憑證；在 iOS 上，本機 CA 安裝並完全信任後就能用。
 - **安裝失敗**：看 `.state/install.log`。如果說資料表已經存在，執行 `./moodle reset` 再
   `./moodle up`。
 - **`moodle-docker/` 是空的**：clone 時沒加 `--recurse-submodules`；`./moodle up` 會自動抓，

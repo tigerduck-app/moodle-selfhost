@@ -123,14 +123,17 @@ HTTPS). Behind an HTTP proxy on the device the check sees the proxy's port and f
 closes and reopens in a loop. Set `TDMOODLE_HTTPS_PORT=443` and add the site without a port.
 TigerDuck's apps work on any port.
 
-The local CA (`./moodle trust android --apply`) and certbot are still worth it for the browser,
-the official Moodle app and iOS; the debug build trusts user CAs as well.
+The local CA (`./moodle trust android --apply`) and certbot are still worth it for the browser
+and iOS; the debug build trusts user CAs as well. The official Moodle app on Android trusts only
+system CAs (its network security config adds no user CAs), so there it needs a certbot
+certificate; on iOS the local CA works once it is installed and fully trusted.
 
 What the app still needs from you:
 
 1. **A school account signed in.** Moodle's pages in the app belong to the signed-in
    student; the app has no Moodle-only sign-in, and the demo account sends nothing.
-   Sign in with your own account, then point the app here.
+   Point the app here first, then sign in with your own account: a switch (here, or back
+   with `--clear`) signs the school account out, so the two sites' records never mix.
 2. **Your student ID as the seed's main student**, so the app's "me" and the backend's
    check (`username` must equal the student ID) agree:
    `./moodle seed --me=<your student ID>`, then
