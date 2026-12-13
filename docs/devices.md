@@ -118,6 +118,11 @@ every other host are verified as always, and release builds can't set a local Mo
 `https` is still required (Moodle only hands out the private token and auto-login keys over
 HTTPS). Behind an HTTP proxy on the device the check sees the proxy's port and fails closed.
 
+**The official Moodle app needs port 443.** It reads a page address with a port
+(`host:8443/...`, after stripping `https://`) as a link to another app, so its sign-in page
+closes and reopens in a loop. Set `TDMOODLE_HTTPS_PORT=443` and add the site without a port.
+TigerDuck's apps work on any port.
+
 The local CA (`./moodle trust android --apply`) and certbot are still worth it for the browser,
 the official Moodle app and iOS; the debug build trusts user CAs as well.
 

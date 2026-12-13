@@ -31,7 +31,8 @@ again (NTUST usually upgrades during school breaks), and how to follow an upgrad
 - git, bash and curl. macOS's bash 3.2 is fine.
 - About 4 GB of disk: the Moodle PHP image is about 2.5 GB, PostgreSQL 0.7 GB, the Moodle
   source 0.45 GB, plus small images for Caddy, Mailpit and OpenSSL.
-- Free TCP port 8443 on 127.0.0.1 (change it in `moodle.env`).
+- Free TCP port 8443 on 127.0.0.1 (change it in `moodle.env`). To sign in with the official
+  Moodle app, use port 443: see [Troubleshooting](#troubleshooting).
 
 Nothing gets installed on your machine: OpenSSL and certbot run in throwaway containers.
 
@@ -208,6 +209,13 @@ The source folder is `moodle-src/`, not `moodle/`, because the CLI is the file `
 - **`apprequired` from `tool_mobile_get_autologin_key`**: the request lacks a Moodle app
   user agent (it must contain `MoodleMobile`).
 - **`autologinkeygenerationlockout`**: one key per user per 60 seconds.
+- **The official Moodle app's login page closes as soon as it opens, again and again**: the
+  site address has a port. The Moodle app (5.x) strips `https://` from each page it opens and
+  then reads `host:port/...` as an app link (scheme `host`), so it hands the page to the system
+  browser and reopens `launch.php`. Serve the site on 443: set `TDMOODLE_HTTPS_PORT=443` in
+  `moodle.env`, run `./moodle up`, and add the site in the app without a port. TigerDuck's own
+  apps work on any port. With `localhost`, 443 needs `adb reverse tcp:443`, which a non-root
+  Android device may refuse; a LAN name (docs/devices.md) needs no `adb reverse`.
 - **The install failed**: read `.state/install.log`. If it says the tables already exist,
   run `./moodle reset` and `./moodle up`.
 - **`moodle-docker/` is empty**: you cloned without `--recurse-submodules`;

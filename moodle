@@ -1073,7 +1073,9 @@ pick_android_serial() {
 adb_reverse_if_local() {
   local adb="$1" serial="$2"
   if [ "$HOST" = localhost ] || [ "$HOST" = 127.0.0.1 ]; then
-    "$adb" -s "$serial" reverse "tcp:$PORT" "tcp:$PORT" >/dev/null
+    # Below 1024 the device side needs root (adbd on a production build has none).
+    "$adb" -s "$serial" reverse "tcp:$PORT" "tcp:$PORT" >/dev/null \
+      || die "adb reverse tcp:$PORT failed on $serial (a port below 1024 needs a rooted device or emulator image). Use a LAN name for the site instead: docs/devices.md."
     note "adb reverse tcp:$PORT tcp:$PORT"
   else
     note "Skipped adb reverse: the site address uses $HOST, not localhost."

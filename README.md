@@ -31,7 +31,8 @@
 - git、bash 和 curl。macOS 內建的 bash 3.2 就可以。
 - 約 4 GB 的磁碟空間：Moodle 的 PHP 映像檔約 2.5 GB、PostgreSQL 0.7 GB、Moodle 原始碼
   0.45 GB，另外還有 Caddy、Mailpit 和 OpenSSL 的小映像檔。
-- 127.0.0.1 上的 TCP 8443 埠沒被佔用（可在 `moodle.env` 修改）。
+- 127.0.0.1 上的 TCP 8443 埠沒被佔用（可在 `moodle.env` 修改）。要用官方 Moodle App 登入的話，
+  請改用 443 埠：見[疑難排解](#疑難排解)。
 
 不會在你的電腦上安裝任何東西：OpenSSL 和 certbot 都在用完即丟的容器裡執行。
 
@@ -199,6 +200,12 @@ certs/ secrets/ .state/ 憑證、管理員與 seed 密碼、狀態（gitignored�
 - **`tool_mobile_get_autologin_key` 回傳 `apprequired`**：請求缺少 Moodle App 的 user agent
   （必須包含 `MoodleMobile`）。
 - **`autologinkeygenerationlockout`**：每個使用者每 60 秒只能拿一把金鑰。
+- **官方 Moodle App 的登入頁一打開就關掉，而且一直重複**：網站網址帶了連接埠。Moodle App（5.x）
+  會把每個頁面網址的 `https://` 拿掉，再把 `host:port/...` 當成 App 連結（scheme 是 `host`），
+  於是把頁面丟給系統瀏覽器，再重開 `launch.php`。請讓網站跑在 443：在 `moodle.env` 設定
+  `TDMOODLE_HTTPS_PORT=443`，執行 `./moodle up`，然後在 App 裡加入不含連接埠的網址。TigerDuck
+  自己的 App 用任何連接埠都沒問題。用 `localhost` 時，443 需要 `adb reverse tcp:443`，沒有 root
+  的 Android 裝置可能會拒絕；改用區網網域名稱（docs/devices.md）就不需要 `adb reverse`。
 - **安裝失敗**：看 `.state/install.log`。如果說資料表已經存在，執行 `./moodle reset` 再
   `./moodle up`。
 - **`moodle-docker/` 是空的**：clone 時沒加 `--recurse-submodules`；`./moodle up` 會自動抓，
