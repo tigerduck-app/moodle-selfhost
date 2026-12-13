@@ -34,7 +34,8 @@ again (NTUST usually upgrades during school breaks), and how to follow an upgrad
 - Free TCP port 8443 on 127.0.0.1 (change it in `moodle.env`). To sign in with the official
   Moodle app, use port 443: see [Troubleshooting](#troubleshooting).
 
-Nothing gets installed on your machine: OpenSSL and certbot run in throwaway containers.
+Nothing gets installed on your machine: OpenSSL and certbot run in throwaway containers. (Only
+`./moodle cert` uses this machine's `openssl`, if there is one, to read the served certificate.)
 
 ## Start
 
@@ -137,7 +138,7 @@ any other host name or port to it. The default `https://localhost:8443` works on
 
 A debug build of the Android app points at this server with one command, as a seed user:
 `./moodle app android` (back to NTUST: `--clear`). It needs a school account signed in (a
-switch signs it out, so switch first, then sign in) and the seeded course numbers on the class
+switch to another site or token signs it out, so switch first, then sign in) and the seeded course numbers on the class
 table; see
 [docs/devices.md](docs/devices.md#android-debug-builds). The iOS app has no such switch yet
 (tigerduck-app#1148).
@@ -153,7 +154,7 @@ table; see
 | `./moodle logs [service]` | Follow the logs of `proxy`, `webserver`, `db` or `mailpit`. |
 | `./moodle shell` | Bash in the webserver container, in the Moodle folder. |
 | `./moodle cron` | Run Moodle's scheduled tasks once (notifications need this). |
-| `./moodle seed [--check] [--volume] [--me=ID] [--term=CODE] [--by-markers]` | Fill the site with test data (replaces an earlier seed); `--check` then checks it through the apps' web service calls; `--by-markers` removes an unrecorded earlier seed. See [docs/seed.md](docs/seed.md). |
+| `./moodle seed [--check] [--volume] [--me=ID] [--term=CODE] [--by-markers]` | Fill the site with test data (replaces an earlier seed); `--check` then checks it through the apps' web service calls; `--by-markers` removes by the seed's markers instead of its record (for an unrecorded earlier seed). See [docs/seed.md](docs/seed.md). |
 | `./moodle seed --check-only \| --list \| --remove` | Check, list or remove the existing seed. |
 | `./moodle app android [--user U] [--serial S] [--fdroid] [--without=F,...] [--no-launch] [--clear]` | Point a debug build of the Android app at this server as a seed user (default: the seed's main student, `b11307001` or your `--me` ID), with TLS verification off for this site in that debug build; wait for the app's log line that it took the site, then restart it (`--no-launch`: don't). `--clear` goes back to NTUST's Moodle. See [docs/devices.md](docs/devices.md). |
 | `./moodle api-check [user]` | Check the site offers every Moodle function and page the apps and backend use, and that site info lists them for a seed student. See [docs/app-api.md](docs/app-api.md). |

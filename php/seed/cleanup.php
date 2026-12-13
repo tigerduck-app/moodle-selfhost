@@ -28,6 +28,8 @@ final class cleanup {
         $recorded = $state !== null && isset($state['created']);
         $mode = $recorded && !$bymarkers ? 'record' : 'markers';
         [$categories, $courses, $users] = $mode === 'record' ? self::recorded($state['created']) : self::by_markers($state);
+        // A seed user someone made a site admin (or the guest) stays, whatever its auth method.
+        $users = array_filter($users, fn($user) => !is_siteadmin($user) && !isguestuser($user));
         return [
             'mode' => $mode,
             'categories' => $categories,
@@ -51,7 +53,9 @@ final class cleanup {
                 : 'No record of what an earlier seed made. What carries the seed\'s markers:') . "\n"
             . '  ' . count($plan['courses']) . ' courses with the seed\'s shortnames under the category with idnumber tdseed: '
             . $list(array_map(fn($c) => $c->idnumber === '' ? "\"{$c->shortname}\"" : $c->idnumber, $plan['courses']))
-            . "\n  " . count($plan['users']) . ' users with an @' . marker::EMAIL_DOMAIN . ' email: '
+            . "\n  " . count($plan['categories']) . ' categories in the tree tdseed (only empty ones are deleted): '
+            . $list(array_map(fn($c) => $c->idnumber === '' ? "\"{$c->name}\"" : $c->idnumber, $plan['categories']))
+            . "\n  " . count($plan['users']) . ' users with an @' . marker::EMAIL_DOMAIN . ' email (not site admins): '
             . $list(array_column($plan['users'], 'username')) . "\n";
     }
 

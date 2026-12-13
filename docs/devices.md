@@ -87,7 +87,7 @@ hand it, from `./moodle token <user> --private`. Release builds can't switch.
 ./moodle app android --clear             # back to NTUST's Moodle
 ```
 
-It runs `adb reverse` when the site address is `localhost`, then sends the debug-only
+It runs `adb reverse` when the site address is `localhost` or `127.0.0.1`, then sends the debug-only
 `SET_MOODLE` broadcast straight to the receiver
 (`-n <package>/org.ntust.app.tigerduck.debug.DebugMoodleReceiver --include-stopped-packages`)
 with the site and both tokens. The tokens go to the device on
@@ -105,7 +105,9 @@ line doesn't come it fails, and prints the receiver's lines that did arrive (for
 token), or says the package isn't a debug build or predates the receiver. The receiver stops
 the app after saving, so the broadcast's result code means nothing; the setting applies at the
 app's next start. So the command then force-stops the app and starts it again
-(`monkey -p <package> -c android.intent.category.LAUNCHER 1`), unless `--no-launch`. At each
+(`monkey -p <package> -c android.intent.category.LAUNCHER 1`); `--no-launch` still stops it
+but leaves the start to you. A start it can't make is a warning, not a failure: the setting is
+saved either way. At each
 start the app logs `(kept from before)`. `--serial` must name a connected device in the
 `device` state; with several devices connected, name one.
 
@@ -132,8 +134,9 @@ What the app still needs from you:
 
 1. **A school account signed in.** Moodle's pages in the app belong to the signed-in
    student; the app has no Moodle-only sign-in, and the demo account sends nothing.
-   Point the app here first, then sign in with your own account: a switch (here, or back
-   with `--clear`) signs the school account out, so the two sites' records never mix.
+   Point the app here first, then sign in with your own account: a switch to another site or
+   token (another `--user`, adding or dropping `--without`, or back with `--clear`) signs the
+   school account out, so the two sites' records never mix.
 2. **Your student ID as the seed's main student**, so the app's "me" and the backend's
    check (`username` must equal the student ID) agree:
    `./moodle seed --me=<your student ID>`, then
@@ -175,11 +178,13 @@ login form instead of NTUST's SSO):
 `curl` testing (`--private` adds the private token):
 
 ```bash
-TOKEN=$(./moodle token b11307001)
-curl -s https://<site address>/webservice/rest/server.php \
-  -d wstoken="$TOKEN" -d wsfunction=core_webservice_get_site_info -d moodlewsrestformat=json
+./moodle token b11307001 | tr -d '\n' | curl -s https://<site address>/webservice/rest/server.php \
+  --data-urlencode wstoken@- -d wsfunction=core_webservice_get_site_info -d moodlewsrestformat=json
 ```
-(Add `--cacert certs/local/ca/rootCA.pem` in local CA mode unless you trusted the CA.)
+(Add `--cacert certs/local/ca/rootCA.pem` in local CA mode unless you trusted the CA.) The
+token goes to curl on stdin, so it stays out of the process list. The answer holds the user's
+`userprivateaccesskey`; `./moodle api-check <username>` makes the same call and prints only
+what it checked.
 
 The backend reads the Moodle address from its `moodle_base_url` setting
 (`tigerduck-backend/server/config.py`). From inside a Docker container, `localhost` is

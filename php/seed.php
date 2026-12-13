@@ -58,9 +58,11 @@ $usage = "Usage: ./moodle seed [--me=<student ID>] [--term=<code>] [--volume] [-
   --check-only   Only run the check, on the existing seed.
   --list         Print the seeded users and courses.
   --remove       Remove the seed and stop.
-  --by-markers   Remove by the seed's markers alone (every course under the category tdseed,
-                 every user with an @seed.tigerduck.test email), listing them first: needed when
-                 there's no record of what the seed made (a seed from before the record).
+  --by-markers   Remove by the seed's markers instead of its record, listing them first: the
+                 courses under the category tdseed whose shortnames the seed uses, the categories
+                 of that tree that are empty then, and every user with an @seed.tigerduck.test
+                 email except site admins. Needed when there's no record of what the seed made
+                 (a seed from before the record); with a record, the record is ignored.
 ";
 
 [$options, $unrecognized] = cli_get_params(

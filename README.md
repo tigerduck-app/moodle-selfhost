@@ -34,7 +34,8 @@
 - 127.0.0.1 上的 TCP 8443 埠沒被佔用（可在 `moodle.env` 修改）。要用官方 Moodle App 登入的話，
   請改用 443 埠：見[疑難排解](#疑難排解)。
 
-不會在你的電腦上安裝任何東西：OpenSSL 和 certbot 都在用完即丟的容器裡執行。
+不會在你的電腦上安裝任何東西：OpenSSL 和 certbot 都在用完即丟的容器裡執行。（只有 `./moodle cert`
+會用這台電腦上的 `openssl`（如果有的話）讀取網站送出的憑證。）
 
 ## 開始使用
 
@@ -130,7 +131,7 @@ wwwroot。預設的 `https://localhost:8443` 可以用在：
 | iPhone，或透過 Wi-Fi 的 Android | 需要走區網：見 [docs/devices.md](docs/devices.md) |
 
 Android App 的 debug build 用一行指令就能以 seed 使用者的身分連到這台伺服器：
-`./moodle app android`（改回台科：`--clear`）。它需要已登入學校帳號（切換網站會登出學校帳號，
+`./moodle app android`（改回台科：`--clear`）。它需要已登入學校帳號（換到別的網站或 token 會登出學校帳號，
 所以先切換再登入），而且課表上要有 seed 的課號；詳見
 [docs/devices.md](docs/devices.md#android-debug-builds)。iOS App 目前還沒有這個開關（tigerduck-app#1148）。
 
@@ -145,7 +146,7 @@ Android App 的 debug build 用一行指令就能以 seed 使用者的身分連�
 | `./moodle logs [service]` | 持續顯示 `proxy`、`webserver`、`db` 或 `mailpit` 的 log。 |
 | `./moodle shell` | 在 webserver 容器的 Moodle 資料夾開一個 bash。 |
 | `./moodle cron` | 執行一次 Moodle 的排程工作（通知需要它）。 |
-| `./moodle seed [--check] [--volume] [--me=ID] [--term=CODE] [--by-markers]` | 填入測試資料（會換掉先前的 seed）；`--check` 接著用 App 會呼叫的 web service 檢查；`--by-markers` 會移除沒有紀錄的舊 seed。見 [docs/seed.md](docs/seed.md)。 |
+| `./moodle seed [--check] [--volume] [--me=ID] [--term=CODE] [--by-markers]` | 填入測試資料（會換掉先前的 seed）；`--check` 接著用 App 會呼叫的 web service 檢查；`--by-markers` 改用 seed 的標記而不是紀錄來移除（用於沒有紀錄的舊 seed）。見 [docs/seed.md](docs/seed.md)。 |
 | `./moodle seed --check-only \| --list \| --remove` | 檢查、列出或移除現有的 seed。 |
 | `./moodle app android [--user U] [--serial S] [--fdroid] [--without=F,...] [--no-launch] [--clear]` | 讓 Android App 的 debug build 以 seed 使用者的身分（預設是 seed 的主要學生 `b11307001`，或你用 `--me` 指定的學號）連到這台伺服器，該 debug build 不會驗證這個網站的 TLS 憑證；等到 App 的 log 表示已收到網址，再重新啟動 App（`--no-launch`：不重啟）。`--clear` 改回台科的 Moodle。見 [docs/devices.md](docs/devices.md)。 |
 | `./moodle api-check [user]` | 檢查網站有提供 App 和後端用到的每個 Moodle 函式和頁面，並確認 seed 學生的 site info 有列出它們。見 [docs/app-api.md](docs/app-api.md)。 |

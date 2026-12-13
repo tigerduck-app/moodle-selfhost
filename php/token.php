@@ -97,6 +97,11 @@ function tdmoodle_without_token(stdClass $user, stdClass $mobile, array $without
         cli_error("'{$user->username}' is a site admin; --without is for test users. Use a seed user.");
     }
 
+    if (!empty($mobile->restrictedusers)) {
+        cli_error('moodle_mobile_app is restricted to listed users here; --without would not keep that. '
+            . 'Turn the restriction off, or skip --without.');
+    }
+
     // The service's own function list is the only authority (what site info lists).
     $mobilefunctions = $DB->get_fieldset_select('external_services_functions', 'functionname',
         'externalserviceid = ?', [$mobile->id]);

@@ -87,6 +87,7 @@ exit($failures ? 1 : 0);
  * only: the answer holds the user's private access key, so it never prints the answer.
  */
 function check_site_info(string $username, array $names, callable $report): bool {
+    global $DB;
     $info = json_decode(stream_get_contents(STDIN), true);
     if (!is_array($info)) {
         $report(false, "site info for $username: the answer isn't JSON");
@@ -97,7 +98,8 @@ function check_site_info(string $username, array $names, callable $report): bool
         $report(false, "site info for $username: Moodle refused it, errorcode $code");
         return false;
     }
-    $ok = ($info['username'] ?? '') === $username && is_int($info['userid'] ?? null);
+    $userid = (int) $DB->get_field('user', 'id', ['username' => $username, 'deleted' => 0]);
+    $ok = ($info['username'] ?? '') === $username && ($info['userid'] ?? null) === $userid;
     $report($ok, "site info for $username: userid and username are the user's");
     $listed = array_column(is_array($info['functions'] ?? null) ? $info['functions'] : [], 'name');
     $missing = array_values(array_diff($names, $listed));

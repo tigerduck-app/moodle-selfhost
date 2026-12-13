@@ -588,7 +588,7 @@ purge_caches_if_moved() {
 wait_for_https() {
   local _ code
   for _ in $(seq 1 60); do
-    code="$(curl -sk -o /dev/null -w '%{http_code}' --max-time 10 \
+    code="$(curl -q -sk -o /dev/null -w '%{http_code}' --max-time 10 \
       --resolve "$HOST:$PORT:$CONNECT_IP" "$WWWROOT/login/index.php" 2>/dev/null || true)"
     case "$code" in 200|303) return 0 ;; esac
     sleep 2
@@ -762,20 +762,23 @@ cmd_app() {
   while [ $# -gt 0 ]; do
     case "$1" in
       --user) user="${2:?--user needs a username}"; shift ;;
-      --user=*) user="${1#--user=}" ;;
+      --user=*) user="${1#--user=}"; [ -n "$user" ] || die "--user= needs a username" ;;
       --serial) [ -n "${2:-}" ] || die "--serial needs a serial"; serial="$2"; shift ;;
       --serial=*) serial="${1#--serial=}"; [ -n "$serial" ] || die "--serial= needs a serial" ;;
       --fdroid) pkg="org.ntust.app.tigerduck.fdroid" ;;
       --clear) clear=1 ;;
-      --without=*) without="$1" ;;
+      --without=*) without="$1"; [ -n "${without#--without=}" ] || die "--without= needs function names" ;;
       --no-launch) launch=0 ;;
       *) die "$usage" ;;
     esac
     shift
   done
+  if [ "$clear" = 1 ] && { [ -n "$user" ] || [ -n "$without" ]; }; then
+    die "--clear goes back to NTUST's Moodle; it takes no --user or --without."
+  fi
   adb="$(find_adb)" || die "adb not found. Install Android platform-tools or put adb on PATH."
   serial="$(pick_android_serial "$adb" "$serial")" || exit 1
-  "$adb" -s "$serial" shell pm path "$pkg" >/dev/null 2>&1 || die "$pkg isn't installed on $serial. Install a debug build first."
+  "$adb" -s "$serial" shell pm path --user current "$pkg" >/dev/null 2>&1 || die "$pkg isn't installed on $serial. Install a debug build first."
 
   local receiver="$pkg/org.ntust.app.tigerduck.debug.DebugMoodleReceiver" since before
 
@@ -811,10 +814,10 @@ cmd_app() {
   # log line is the acknowledgment: the receiver stops its own process after saving, so the
   # broadcast's result code says nothing.
   printf '%s\n%s\n' "$token" "$privatetoken" | "$adb" -s "$serial" shell \
-    "read -r t; read -r p; am broadcast -a org.ntust.app.tigerduck.debug.SET_MOODLE -n $receiver --include-stopped-packages --es site $WWWROOT --es token \"\$t\" --es privatetoken \"\$p\"" >/dev/null
+    "read -r t && read -r p && am broadcast -a org.ntust.app.tigerduck.debug.SET_MOODLE -n $receiver --include-stopped-packages --es site $WWWROOT --es token \"\$t\" --es privatetoken \"\$p\"" >/dev/null
   wait_for_debug_moodle "$adb" "$serial" "$since" "$ack" "$before" || debug_moodle_failed "$adb" "$serial" "$since" "$pkg" "Not set"
   restart_app "$adb" "$serial" "$pkg" "$launch"
-  note "Done. If the app was on another site, it signed the school account out: sign in again. Back to NTUST: ./moodle app android --clear"
+  note "Done. If the app had another site or token, it signed the school account out: sign in again. Back to NTUST: ./moodle app android --clear"
 }
 
 # The device's clock now, in logcat's -T form ("MM-DD hh:mm:ss.000"), so only newer lines are
@@ -874,7 +877,7 @@ debug_moodle_failed() {
 # the new setting applies now, unless --no-launch.
 #   restart_app <adb> <serial> <pkg> <launch: 1 or 0>
 restart_app() {
-  "$1" -s "$2" shell am force-stop "$3"
+  "$1" -s "$2" shell am force-stop --user current "$3"
   if [ "$4" = 1 ]; then
     "$1" -s "$2" shell monkey -p "$3" -c android.intent.category.LAUNCHER 1 >/dev/null 2>&1 ||
       warn "Couldn't start $3; open it yourself."
@@ -921,7 +924,7 @@ cmd_api_check() {
   # The token goes to curl on stdin, so it never shows in the process list, and in the POST
   # body, as the apps send it, not in the URL. The answer holds the user's private access key:
   # it goes to app-api.php, which prints names and error codes only.
-  response="$(printf '%s' "$token" | curl -sS --max-time 30 "${ca[@]+"${ca[@]}"}" --resolve "$HOST:$PORT:$CONNECT_IP" \
+  response="$(printf '%s' "$token" | curl -q -sS --max-time 30 "${ca[@]+"${ca[@]}"}" --resolve "$HOST:$PORT:$CONNECT_IP" \
     --data-urlencode "wstoken@-" -d wsfunction=core_webservice_get_site_info -d moodlewsrestformat=json \
     -w "$nl%{http_code}" "$WWWROOT/webservice/rest/server.php")" || die "The site info request failed (see above)."
   code="${response##*"$nl"}"
